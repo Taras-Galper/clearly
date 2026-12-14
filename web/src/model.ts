@@ -1,4 +1,4 @@
-import { db, INBOX, getMeta, type Attachment, type List, type Task } from './db';
+import { db, INBOX, getMeta, type Attachment, type List, type Section, type Task } from './db';
 import { addDays, today } from './dates';
 import { scheduleSync } from './sync';
 
@@ -19,6 +19,7 @@ export async function createList(title: string): Promise<List> {
     title: title.trim() || 'Untitled list',
     color: '',
     position: Math.max(0, ...lists.map((l) => l.position)) + 1,
+    view: 'list',
     createdAt: t,
     clientMtime: t,
     deleted: false,
@@ -29,18 +30,97 @@ export async function createList(title: string): Promise<List> {
   return list;
 }
 
-export async function updateList(id: string, patch: Partial<Pick<List, 'title' | 'color' | 'position'>>) {
+export async function updateList(id: string, patch: Partial<Pick<List, 'title' | 'color' | 'position' | 'view'>>) {
   await db.lists.update(id, stamp(patch));
   scheduleSync();
 }
 
 /** Delete a list and everything in it. */
 export async function deleteList(id: string) {
-  await db.transaction('rw', [db.lists, db.tasks, db.attachments, db.files], async () => {
+  await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files], async () => {
     await db.lists.update(id, stamp({ deleted: true }));
+    for (const s of await db.sections.where('listId').equals(id).toArray()) {
+      await db.sections.update(s.id, stamp({ deleted: true }));
+    }
     const tasks = await db.tasks.where('listId').equals(id).toArray();
     for (const t of tasks) await deleteTaskRows(t.id);
   });
+  scheduleSync();
+}
+
+// ---------- board columns ----------
+
+export async function listSections(listId: string): Promise<Section[]> {
+  return (await db.sections.where('listId').equals(listId).toArray())
+    .filter((s) => !s.deleted)
+    .sort((a, b) => a.position - b.position);
+}
+
+async function addSectionRow(listId: string, title: string, position: number): Promise<Section> {
+  const t = now();
+  const section: Section = {
+    id: uuid(),
+    listId,
+    title: title.trim() || 'Untitled',
+    position,
+    createdAt: t,
+    clientMtime: t,
+    deleted: false,
+    dirty: 1,
+  };
+  await db.sections.add(section);
+  return section;
+}
+
+/** Show a list as a list or a board. A board starts with three columns. */
+export async function setListView(listId: string, view: 'list' | 'board') {
+  await db.transaction('rw', db.lists, db.sections, async () => {
+    await db.lists.update(listId, stamp({ view }));
+    if (view === 'board' && !(await listSections(listId)).length) {
+      let pos = 1;
+      for (const title of ['To do', 'Doing', 'Done']) await addSectionRow(listId, title, pos++);
+    }
+  });
+  scheduleSync();
+}
+
+export async function createSection(listId: string, title: string) {
+  const existing = await listSections(listId);
+  const section = await addSectionRow(listId, title, Math.max(0, ...existing.map((s) => s.position)) + 1);
+  scheduleSync();
+  return section;
+}
+
+export async function updateSection(id: string, patch: Partial<Pick<Section, 'title' | 'position'>>) {
+  await db.sections.update(id, stamp(patch));
+  scheduleSync();
+}
+
+/** Delete a column; its cards move to the first remaining column. */
+export async function deleteSection(id: string) {
+  await db.transaction('rw', db.sections, db.tasks, async () => {
+    const section = await db.sections.get(id);
+    if (!section) return;
+    const others = (await listSections(section.listId)).filter((s) => s.id !== id);
+    if (!others.length) return; // a board keeps at least one column
+    await db.sections.update(id, stamp({ deleted: true }));
+    const cards = await db.tasks.filter((t) => t.sectionId === id && !t.deleted).toArray();
+    for (const c of cards) await db.tasks.update(c.id, stamp({ sectionId: others[0].id }));
+  });
+  scheduleSync();
+}
+
+/** A position between two neighbours (either may be missing). */
+export function between(before?: number, after?: number): number {
+  if (before === undefined && after === undefined) return 0;
+  if (before === undefined) return after! - 1;
+  if (after === undefined) return before + 1;
+  return (before + after) / 2;
+}
+
+/** Move a card to a column, placed between two neighbouring cards. */
+export async function moveTask(id: string, sectionId: string, position: number) {
+  await db.tasks.update(id, stamp({ sectionId, position }));
   scheduleSync();
 }
 
@@ -50,6 +130,8 @@ export interface NewTask {
   title: string;
   listId?: string;
   parentId?: string | null;
+  sectionId?: string | null;
+  position?: number;
   dueDate?: string | null;
   dueTime?: string | null;
   starred?: boolean;
@@ -62,6 +144,7 @@ export async function createTask(input: NewTask): Promise<Task> {
     id: uuid(),
     listId: input.listId || INBOX,
     parentId: input.parentId ?? null,
+    sectionId: input.sectionId ?? null,
     title: input.title.trim(),
     notes: input.notes ?? '',
     done: false,
@@ -70,7 +153,7 @@ export async function createTask(input: NewTask): Promise<Task> {
     dueDate: input.dueDate ?? null,
     dueTime: input.dueTime ?? null,
     // New tasks go on top; subtasks go at the bottom.
-    position: input.parentId ? t : -t,
+    position: input.position ?? (input.parentId ? t : -t),
     archivedAt: null,
     createdAt: t,
     clientMtime: t,
@@ -83,10 +166,12 @@ export async function createTask(input: NewTask): Promise<Task> {
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, 'title' | 'notes' | 'starred' | 'dueDate' | 'dueTime' | 'listId' | 'position' | 'archivedAt'>
+  Pick<Task, 'title' | 'notes' | 'starred' | 'dueDate' | 'dueTime' | 'listId' | 'sectionId' | 'position' | 'archivedAt'>
 >;
 
 export async function updateTask(id: string, patch: TaskPatch) {
+  // A card moved to another list starts in that list's first column.
+  if (patch.listId !== undefined && !('sectionId' in patch)) patch = { ...patch, sectionId: null };
   await db.tasks.update(id, stamp(patch));
   scheduleSync();
 }

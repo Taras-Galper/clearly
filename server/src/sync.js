@@ -9,6 +9,7 @@ const PUSH_LIMIT = 5000;
 
 const REQUIRED_ON_INSERT = {
   lists: {},
+  sections: { list_id: null },
   tasks: { list_id: 'inbox' },
   attachments: { task_id: null },
 };

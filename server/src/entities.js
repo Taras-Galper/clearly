@@ -39,6 +39,17 @@ export const ENTITIES = {
       title: ['title', z.string().max(255)],
       color: ['color', z.string().max(20)],
       position: ['position', z.number()],
+      view: ['view', z.enum(['list', 'board'])],
+    },
+    serverFields: {},
+  },
+  // Board columns of a list.
+  sections: {
+    table: 'sections',
+    fields: {
+      listId: ['list_id', id],
+      title: ['title', z.string().max(255)],
+      position: ['position', z.number()],
     },
     serverFields: {},
   },
@@ -47,6 +58,7 @@ export const ENTITIES = {
     fields: {
       listId: ['list_id', id],
       parentId: ['parent_id', id.nullable()],
+      sectionId: ['section_id', id.nullable()],
       title: ['title', z.string().max(1000)],
       notes: ['notes', z.string().max(2_000_000).transform(cleanNotes)],
       done: ['done', z.boolean()],

@@ -14,11 +14,20 @@ export interface List extends Synced {
   title: string;
   color: string;
   position: number;
+  view?: 'list' | 'board';
+}
+
+/** A board column of a list. */
+export interface Section extends Synced {
+  listId: string;
+  title: string;
+  position: number;
 }
 
 export interface Task extends Synced {
   listId: string; // a list id, or INBOX
   parentId: string | null; // set for subtasks
+  sectionId?: string | null; // board column; null = the list's first column
   title: string;
   notes: string; // sanitized HTML
   done: boolean;
@@ -55,6 +64,7 @@ export const INBOX = 'inbox';
 
 export class ClearlyDB extends Dexie {
   lists!: EntityTable<List, 'id'>;
+  sections!: EntityTable<Section, 'id'>;
   tasks!: EntityTable<Task, 'id'>;
   attachments!: EntityTable<Attachment, 'id'>;
   files!: EntityTable<FileBlob, 'id'>;
@@ -69,6 +79,7 @@ export class ClearlyDB extends Dexie {
       files: 'id, pendingUpload',
       meta: 'key',
     });
+    this.version(2).stores({ sections: 'id, listId, dirty' });
   }
 }
 

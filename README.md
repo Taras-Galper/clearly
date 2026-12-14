@@ -15,6 +15,11 @@ The product plan and phases are in [docs/PLAN.md](docs/PLAN.md).
   `Call dentist fri 9am #Health !` sets the due date and time, files the task in
   the *Health* list and stars it. Use `_` for spaces in list names
   (`#Home_Reno`).
+- **Board view**: switch any list between **List** and **Board** at the top.
+  A board starts with *To do / Doing / Done*. Rename columns by clicking their
+  title, add more with *Add column*, drag cards between columns and drag column
+  headers to reorder. The first image attached to a card becomes its cover. On a
+  phone, swipe between columns and use the **Column** picker in a task to move it.
 - **Smart lists**: Inbox, Today (includes overdue), Upcoming (next 30 days, by
   day) and Starred.
 - **Task details**: due date and time, list, steps (subtasks), rich notes
@@ -50,6 +55,7 @@ npm test -w web                                    # quick-add parser
 DB_NAME=clearly_test DB_PASSWORD=... npm test -w server  # API, against a throwaway database
 npm run build && npm start                          # then, with Playwright installed:
 node web/e2e/two-devices.mjs                        # two devices end to end
+node web/e2e/board.mjs                              # board: columns, drag and drop, sync
 ```
 
 ## Deploying

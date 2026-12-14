@@ -91,7 +91,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .main-head h1 { font-size: 24px; letter-spacing: -0.02em; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title-input { flex: 1; font-size: 24px; font-weight: 700; border: 0; border-bottom: 2px solid var(--accent); background: none; padding: 0; }
 .head-actions { display: flex; gap: 2px; }
-.menu-btn { display: none; }
+.icon-btn.menu-btn { display: none; }
 .search { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; color: var(--muted); width: 220px; }
 .search input { border: 0; background: none; outline: none; width: 100%; color: var(--text); }
 
@@ -257,11 +257,183 @@ input, select, textarea { font: inherit; color: inherit; }
   .sidebar { position: fixed; inset: 0 auto 0 0; width: 280px; z-index: 40; transform: translateX(-100%); transition: transform 0.2s; }
   .app.nav-open .sidebar { transform: none; }
   .app.nav-open .scrim { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.3); z-index: 35; }
-  .menu-btn { display: inline-grid; }
+  .icon-btn.menu-btn { display: inline-grid; }
   .main-head { padding: 14px 14px 8px; flex-wrap: wrap; }
   .search { width: 100%; order: 5; }
   .quick-add { margin: 4px 14px 10px; }
   .task-scroll { padding: 0 14px 40px; }
   .app.has-detail .detail { width: 100%; }
   .main-head, .detail-head { padding-top: max(14px, env(safe-area-inset-top)); }
+}
+
+/* ===================================================================
+   Board view
+   =================================================================== */
+:root { --amber: #c98a12; --green: #2f8f5b; --ease: cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-color-scheme: dark) { :root { --amber: #e3b04b; --green: #5cc28b; } }
+
+.main.is-board {
+  background:
+    radial-gradient(1200px 600px at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
+    radial-gradient(900px 500px at 0% 100%, color-mix(in srgb, var(--star) 10%, transparent), transparent 60%),
+    var(--bg);
+}
+.view-switch { grid-template-columns: auto auto; padding: 3px; background: var(--panel); border: 1px solid var(--line); }
+.view-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; font-size: 13px; transition: background 0.15s, color 0.15s; }
+
+.board {
+  flex: 1; min-height: 0;
+  display: flex; align-items: flex-start; gap: 14px;
+  overflow-x: auto; overflow-y: hidden;
+  padding: 6px 28px 24px;
+  scroll-padding: 28px;
+  scrollbar-width: thin;
+}
+.column {
+  flex: none; width: 284px; max-height: 100%;
+  display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--side) 82%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 14px;
+  animation: column-in 0.28s var(--ease) both;
+  transition: opacity 0.2s, transform 0.2s var(--ease);
+}
+@keyframes column-in { from { opacity: 0; transform: translateY(6px); } }
+.column.dragging { opacity: 0.35; transform: scale(0.98); }
+.column-drop { flex: none; width: 6px; align-self: stretch; border-radius: 3px; background: var(--accent); opacity: 0.6; animation: fade-in 0.15s; }
+
+.column-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; cursor: grab; }
+.column-head:active { cursor: grabbing; }
+.column-title { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.005em; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.column-title-input { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; background: var(--panel); outline: none; }
+.column-count { font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+
+.cards {
+  list-style: none; margin: 0; padding: 4px 8px 4px;
+  display: flex; flex-direction: column; gap: 8px;
+  overflow-y: auto; min-height: 8px; position: relative;
+  scrollbar-width: thin;
+}
+.card {
+  background: var(--panel); border-radius: 10px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  box-shadow: 0 1px 1px rgba(20, 30, 30, 0.05), 0 1px 3px rgba(20, 30, 30, 0.04);
+  cursor: grab;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease), border-color 0.16s;
+  animation: card-in 0.22s var(--ease) both;
+}
+@keyframes card-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.card:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(20, 30, 30, 0.1); border-color: var(--line); }
+.card:active { cursor: grabbing; }
+.card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 14px rgba(20, 30, 30, 0.1); }
+.card.dragging { position: absolute; visibility: hidden; pointer-events: none; }
+.card-drop {
+  height: 46px; flex: none; border-radius: 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  animation: drop-in 0.16s var(--ease);
+}
+@keyframes drop-in { from { height: 0; opacity: 0; } }
+.card-cover { display: block; width: 100%; height: 132px; object-fit: cover; background: var(--accent-soft); animation: fade-in 0.3s; }
+.card-body { display: flex; align-items: flex-start; gap: 0; padding: 9px 6px 9px 12px; }
+.card-title { flex: 1; min-width: 0; text-align: start; line-height: 1.38; overflow-wrap: anywhere; cursor: pointer; font-size: 14px; }
+.card.done .card-title { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
+
+/* The check slides in on hover, like a quiet affordance; done cards keep it. */
+.card-check {
+  flex: none; width: 0; height: 18px; margin-top: 1px; border-radius: 50%;
+  border: 1.6px solid transparent; color: transparent; display: grid; place-items: center;
+  overflow: hidden; opacity: 0;
+  transition: width 0.18s var(--ease), margin 0.18s var(--ease), opacity 0.15s, background 0.15s, border-color 0.15s;
+}
+.card:hover .card-check, .card:focus-within .card-check, .card.done .card-check {
+  width: 18px; margin-right: 8px; opacity: 1; border-color: var(--muted);
+}
+.card-check:hover { border-color: var(--accent) !important; color: var(--accent); }
+.card.done .card-check { background: var(--green); border-color: var(--green); color: #fff; animation: pop 0.25s var(--ease); }
+.card-star { flex: none; padding: 1px 4px; color: var(--muted); opacity: 0; transition: opacity 0.15s, transform 0.15s var(--ease); }
+.card:hover .card-star, .card-star:focus-visible { opacity: 0.6; }
+.card-star:hover { opacity: 1 !important; transform: scale(1.12); }
+.card-star.on { opacity: 1; color: var(--star); }
+
+.card-badges { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 9px 12px; margin-top: -3px; cursor: pointer; }
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550;
+  color: var(--muted); padding: 2px 6px; border-radius: 6px; line-height: 1.3;
+}
+.badge.due { background: color-mix(in srgb, var(--muted) 10%, transparent); }
+.badge.due.today { background: var(--accent-soft); color: var(--accent); }
+.badge.due.soon { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+.badge.due.overdue { background: color-mix(in srgb, var(--overdue) 14%, transparent); color: var(--overdue); }
+.badge.due.done, .badge.complete { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+
+.add-card {
+  display: flex; align-items: center; gap: 6px; margin: 4px 8px 8px; padding: 8px 8px;
+  border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 550;
+  transition: background 0.15s, color 0.15s;
+}
+.add-card:hover { background: var(--hover); color: var(--text); }
+.add-card-form { padding: 4px 8px 10px; animation: fade-in 0.15s; }
+.add-card-form textarea {
+  width: 100%; resize: none; border: 1px solid var(--accent); border-radius: 10px; padding: 9px 11px;
+  background: var(--panel); outline: none; box-shadow: 0 4px 14px rgba(20, 30, 30, 0.08); line-height: 1.4;
+}
+.add-card-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.primary.small { padding: 6px 12px; font-size: 13px; }
+.add-column {
+  flex: none; width: 284px; display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+  border-radius: 14px; font-weight: 600; font-size: 14px; color: var(--muted);
+  background: color-mix(in srgb, var(--side) 55%, transparent); border: 1.5px dashed var(--line);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.add-column:hover { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.add-column-form { padding: 10px; }
+.add-column-form input { width: 100%; border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; background: var(--panel); outline: none; }
+
+.menu-anchor { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 170px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+  padding: 5px; display: grid; animation: pop-in 0.14s var(--ease); transform-origin: top right;
+}
+.menu button { text-align: start; padding: 7px 10px; border-radius: 7px; font-size: 14px; }
+.menu button:hover { background: var(--hover); }
+.menu button.danger { color: var(--danger); }
+
+/* ===================================================================
+   Motion polish across the app
+   =================================================================== */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96) translateY(-2px); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(16px); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+.task { transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease), border-color 0.16s; }
+.task:hover { transform: translateY(-1px); box-shadow: 0 3px 12px rgba(20, 30, 30, 0.07); }
+.task.done .check, .check.on, .subtask.done .check { animation: pop 0.25s var(--ease); }
+.star.on svg { animation: pop 0.3s var(--ease); }
+.nav-item { transition: background 0.15s, color 0.15s; }
+.detail { animation: slide-in 0.22s var(--ease); }
+.modal-back { animation: fade-in 0.18s; backdrop-filter: blur(2px); }
+.modal { animation: rise-in 0.22s var(--ease); }
+.main > .task-scroll, .main > .board { animation: fade-in 0.2s; }
+.quick-add { transition: border-color 0.15s, box-shadow 0.2s; }
+.quick-add:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent), var(--shadow); }
+.quick-preview .chip { animation: pop-in 0.15s var(--ease); }
+.pill, .secondary, .primary, .icon-btn { transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s; }
+.primary:active, .secondary:active, .pill:active { transform: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+@media (max-width: 720px) {
+  .board { padding: 6px 14px 20px; scroll-snap-type: x mandatory; gap: 10px; }
+  .column, .add-column { width: calc(100vw - 56px); scroll-snap-align: start; }
+  .card-check { width: 18px; margin-right: 8px; opacity: 1; border-color: var(--muted); }
+  .card-star { opacity: 0.6; }
+  .view-switch button { padding: 6px 9px; }
+  .view-switch .label { display: none; }
 }

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { INBOX, type List, type Task } from '../db';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, INBOX, type List, type Task } from '../db';
 import { createTask, deleteTask, restoreFromArchive, setDone, updateTask } from '../model';
 import { addDays, today } from '../dates';
 import { Icon } from './Icon';
@@ -36,6 +37,17 @@ export function TaskDetail(props: { task: Task; lists: List[]; allTasks: Task[];
   };
 
   const t = today();
+  const list = lists.find((l) => l.id === task.listId);
+  const columns =
+    useLiveQuery(
+      async () =>
+        list?.view === 'board'
+          ? (await db.sections.where('listId').equals(list.id).toArray())
+              .filter((s) => !s.deleted)
+              .sort((a, b) => a.position - b.position)
+          : [],
+      [list?.id, list?.view],
+    ) ?? [];
 
   return (
     <aside className="detail" aria-label="Task details">
@@ -129,6 +141,19 @@ export function TaskDetail(props: { task: Task; lists: List[]; allTasks: Task[];
               </option>
             ))}
           </select>
+          {columns.length > 0 && (
+            <select
+              aria-label="Column"
+              value={columns.some((c) => c.id === task.sectionId) ? task.sectionId! : columns[0].id}
+              onChange={(e) => updateTask(task.id, { sectionId: e.target.value, position: Date.now() })}
+            >
+              {columns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <section className="subtasks">

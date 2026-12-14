@@ -36,7 +36,8 @@ interface State {
 const SESSION_KEY = 'clearly.session';
 const SERVER_KEY = 'clearly.server';
 const DEVICE_KEY = 'clearly.device';
-const TABLES = ['lists', 'tasks', 'attachments'] as const;
+// Parents before children, so the server sees a list before its columns and tasks.
+const TABLES = ['lists', 'sections', 'tasks', 'attachments'] as const;
 
 /** The server address: user setting, else build-time VITE_API_URL, else this site. */
 function defaultServer(): string {
@@ -152,7 +153,7 @@ export async function signOut() {
   }
   stopBackground();
   localStorage.removeItem(SESSION_KEY);
-  await Promise.all([db.lists.clear(), db.tasks.clear(), db.attachments.clear(), db.files.clear(), db.meta.clear()]);
+  await Promise.all([db.lists.clear(), db.sections.clear(), db.tasks.clear(), db.attachments.clear(), db.files.clear(), db.meta.clear()]);
   set({ session: null, status: 'local', message: '', lastSync: null });
 }
 
@@ -231,7 +232,7 @@ async function syncOnce() {
       method: 'POST',
       body: JSON.stringify({ cursor, changes }),
     });
-    await db.transaction('rw', [db.lists, db.tasks, db.attachments, db.files, db.meta], async () => {
+    await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files, db.meta], async () => {
       // What we sent is saved unless it changed again while the request ran.
       for (const t of TABLES) {
         for (const sent of changes[t] || []) {

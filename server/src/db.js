@@ -84,6 +84,19 @@ const SCHEMA = [
     KEY ix_attachments_user_rev (user_id, rev)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  `CREATE TABLE IF NOT EXISTS sections (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    list_id CHAR(36) NOT NULL,
+    title VARCHAR(255) NOT NULL DEFAULT '',
+    position DOUBLE NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL,
+    client_mtime BIGINT NOT NULL,
+    deleted TINYINT(1) NOT NULL DEFAULT 0,
+    rev BIGINT NOT NULL,
+    KEY ix_sections_user_rev (user_id, rev)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   // Message-IDs already turned into tasks, so a re-read never duplicates.
   `CREATE TABLE IF NOT EXISTS mail_seen (
     message_key CHAR(64) NOT NULL PRIMARY KEY,
@@ -91,8 +104,22 @@ const SCHEMA = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+// Columns added after the first release: [table, column, definition].
+const ADDED_COLUMNS = [
+  ['lists', 'view', "VARCHAR(10) NOT NULL DEFAULT 'list'"],
+  ['tasks', 'section_id', 'CHAR(36) NULL'],
+];
+
 export async function migrate() {
   for (const sql of SCHEMA) await pool.query(sql);
+  // MySQL 8 has no ADD COLUMN IF NOT EXISTS, so check first.
+  for (const [table, column, ddl] of ADDED_COLUMNS) {
+    const [rows] = await pool.query(
+      'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+      [table, column],
+    );
+    if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${ddl}`);
+  }
 }
 
 /**

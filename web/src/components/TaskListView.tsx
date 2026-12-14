@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type List, type Task } from '../db';
 import type { ViewInfo } from '../App';
-import { archiveCompleted, createTask, deleteList, deleteTask, updateList } from '../model';
+import { archiveCompleted, createTask, deleteList, deleteTask, setListView, updateList } from '../model';
+import { BoardView } from './BoardView';
 import { parseQuickAdd } from '../quickadd';
 import { formatDue, fromISODate, today } from '../dates';
 import { Icon } from './Icon';
@@ -73,9 +74,10 @@ export function TaskListView(props: {
   }, [info.id, open, searching]);
 
   const list = isList ? lists.find((l) => `list:${l.id}` === info.id) : undefined;
+  const board = !!list && list.view === 'board' && !searching;
 
   return (
-    <main className="main">
+    <main className={`main ${board ? 'is-board' : ''}`}>
       <header className="main-head">
         <button className="icon-btn menu-btn" aria-label="Open lists" onClick={onMenu}>
           <Icon name="menu" />
@@ -99,6 +101,16 @@ export function TaskListView(props: {
           <h1 dir="auto" onDoubleClick={() => list && setRenaming(true)}>
             {searching ? 'Search' : info.title}
           </h1>
+        )}
+        {list && !searching && (
+          <div className="seg view-switch" role="tablist" aria-label="Show as">
+            <button role="tab" aria-label="List" aria-selected={!board} className={!board ? 'on' : ''} onClick={() => setListView(list.id, 'list')}>
+              <Icon name="list" size={15} /> <span className="label">List</span>
+            </button>
+            <button role="tab" aria-label="Board" aria-selected={board} className={board ? 'on' : ''} onClick={() => setListView(list.id, 'board')}>
+              <Icon name="board" size={15} /> <span className="label">Board</span>
+            </button>
+          </div>
         )}
         {list && !searching && (
           <div className="head-actions">
@@ -134,6 +146,10 @@ export function TaskListView(props: {
         </label>
       </header>
 
+      {board && list ? (
+        <BoardView list={list} tasks={tasks} allTasks={allTasks} selected={selected} onSelect={(id) => onSelect(id)} />
+      ) : (
+        <>
       {info.addTo && !searching && <QuickAdd info={info} lists={lists} />}
 
       <div className="task-scroll">
@@ -185,6 +201,8 @@ export function TaskListView(props: {
           </div>
         )}
       </div>
+        </>
+      )}
     </main>
   );
 }
@@ -213,6 +231,7 @@ function QuickAdd({ info, lists }: { info: ViewInfo; lists: List[] }) {
 
   const submit = async () => {
     if (!parsed || !info.addTo) return;
+    setText(''); // clear first, so fast typing goes into the next task
     const t = today();
     await createTask({
       title: parsed.listName && !target ? `${parsed.title} #${parsed.listName}` : parsed.title,
@@ -221,7 +240,6 @@ function QuickAdd({ info, lists }: { info: ViewInfo; lists: List[] }) {
       dueTime: parsed.dueTime,
       starred: parsed.starred || !!info.addTo.starred,
     });
-    setText('');
   };
 
   return (

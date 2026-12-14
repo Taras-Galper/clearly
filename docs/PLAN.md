@@ -31,6 +31,13 @@ the Hostinger plan (Node.js + MySQL).
 6. **Web app as a PWA**: installable, offline, with quick-add parsing
    (`Call dentist fri 9am #Health !`), smart lists (Inbox, Today, Upcoming,
    Starred), subtasks and keyboard shortcuts.
+   - **Board view (kanban)**, added at the user's request: any list can be shown
+     as a board with its own columns (named, reordered, added and deleted),
+     cards dragged within and between columns, image covers from attachments,
+     and a Column picker in task details for phones and touch screens.
+   - **Look and motion**: a modern, calm interface with subtle animations (cards
+     lift on hover, the check pops, panels slide and fade), turned off when the
+     system asks for reduced motion.
 
 ## Phase 2 — knowledge
 

@@ -177,3 +177,37 @@ test('email to task', async () => {
   const dl = await call('GET', `/attachments/${att.id}/file`, { token: a.token });
   assert.equal(dl.data, '%PDF-1.4 test');
 });
+
+test('board: list view mode, sections and task columns sync', async () => {
+  const a = await signUp();
+  const listId = crypto.randomUUID();
+  const colA = crypto.randomUUID();
+  const colB = crypto.randomUUID();
+  const taskId = crypto.randomUUID();
+  const t0 = Date.now();
+  const r = await call('POST', '/sync', {
+    token: a.token,
+    body: {
+      cursor: 0,
+      changes: {
+        lists: [{ id: listId, title: 'Kitchen', color: '', position: 1, view: 'board', clientMtime: t0 }],
+        sections: [
+          { id: colA, listId, title: 'To do', position: 1, clientMtime: t0 },
+          { id: colB, listId, title: 'Ordered', position: 2, clientMtime: t0 },
+          { id: crypto.randomUUID(), title: 'no list', position: 3, clientMtime: t0 },
+        ],
+        tasks: [{ id: taskId, listId, sectionId: colB, title: 'Cabinets', clientMtime: t0 }],
+      },
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.applied, 4, 'a column without a list is refused');
+  assert.equal(r.data.changes.lists[0].view, 'board');
+  assert.deepEqual(r.data.changes.sections.map((s) => s.title).sort(), ['Ordered', 'To do']);
+  assert.equal(r.data.changes.tasks[0].sectionId, colB);
+  const bad = await call('POST', '/sync', {
+    token: a.token,
+    body: { cursor: r.data.cursor, changes: { lists: [{ id: listId, view: 'grid', clientMtime: t0 + 1 }] } },
+  });
+  assert.equal(bad.data.rejected, 1);
+});
