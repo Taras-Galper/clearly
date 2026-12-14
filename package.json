@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "Clearly: fast, practical to-do lists that sync everywhere",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -13,5 +16,10 @@
     "dev:server": "npm run dev -w server",
     "dev:web": "npm run dev -w web",
     "test": "npm test -w web && npm test -w server"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^14.0.9"
+    }
   }
 }
