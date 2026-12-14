@@ -50,21 +50,48 @@ the Hostinger plan (Node.js + MySQL).
 7. **Notebooks** of standalone notes, linked to tasks.
 8. **Tags and full search**, including text inside PDFs and photos (OCR).
 9. **Chrome web clipper** that saves a page, selection or link as a task or note.
+10. **AI assistant (Claude)**, added at the user's request:
+    - **Smart capture**: type or paste anything messy (a sentence, an email,
+      meeting notes) and get clean tasks with dates, lists and steps, shown as
+      a preview to accept, edit or drop.
+    - **Break down a task**: one click suggests steps for a task, editable
+      before they are added.
+    - **Ask your lists**: a chat panel that answers questions about your tasks
+      ("what's overdue?", "plan my week") and can propose changes, applied
+      only after you confirm.
+    - **Summaries of emails and files**: email-to-task and attachments (PDFs,
+      photos) get a short summary and suggested next steps in the notes.
+
+    Design rules:
+    - AI runs only on the server. The Anthropic API key is a Hostinger
+      environment variable and never reaches a browser or the repository.
+    - It uses the current Claude model (`claude-opus-5-5`), set in one place
+      in the server config.
+    - AI sees only spaces the person belongs to, and every change it proposes
+      goes through the same permission checks and sync as a person's own edit,
+      recorded as made by that person.
+    - Nothing changes without the person's confirmation.
+    - A per-account daily usage limit keeps costs predictable, and AI can be
+      switched off for the whole server or for one account.
+    - Text sent to AI goes to Anthropic's API. The app says so where AI is
+      used, and email and file summaries are opt-in.
 
 ## Phase 3 — native apps
 
-10. **Windows app** (Tauri): tray icon, global quick-add hotkey, notifications.
-11. **Phone apps** (Capacitor, Android and iOS) with push reminders.
+11. **Windows app** (Tauri): tray icon, global quick-add hotkey, notifications.
+12. **Phone apps** (Capacitor, Android and iOS) with push reminders.
 
 ## Phase 4 — depth
 
-12. **Previews and capture**: PDF, image and DXF previews inside tasks; photo to
+13. **Previews and capture**: PDF, image and DXF previews inside tasks; photo to
     task; reusable templates.
-13. **Collaboration and language**: shared lists with comments; proper Hebrew
+14. **Collaboration and language**: shared lists with comments; proper Hebrew
     right-to-left support.
 
 ## Open items
 
 - Backend subdomain on Hostinger: not confirmed yet (configurable everywhere).
+- AI: an Anthropic API key for the server (from the Claude Console), needed
+  when phase 2 starts.
 - Email-to-task mailbox: needs a mailbox on the Hostinger plan for the server
   to read (IMAP). See `docs/EMAIL_TO_TASK.md`.
