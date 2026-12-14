@@ -4,8 +4,12 @@ One **Node.js website** on the Hostinger plan runs everything: the server
 answers `/api/*` and serves the built web app for every other address. Lists,
 tasks and file details live in a MySQL database on the same plan.
 
-The address is still to be decided (for example a subdomain such as
-`app.example.com`). Nothing in the code depends on it.
+It runs at `https://api.taftaras.com`: a Node.js website on the plan, built
+from the `main` branch of this repo, which redeploys on every push. Its
+database is `u982733660_clearly`. Nothing in the code depends on the address.
+
+Hostinger's Node.js runner loads the entry file with `require()`, so
+`server/src/index.js` must not use top-level `await`.
 
 ## 1. Database
 

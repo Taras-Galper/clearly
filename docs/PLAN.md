@@ -109,10 +109,10 @@ the Hostinger plan (Node.js + MySQL).
 
 ## Open items
 
-- Backend subdomain on Hostinger: not confirmed yet (configurable everywhere).
+- Backend: live at `https://api.taftaras.com` (still configurable everywhere).
 - AI: an API key for each provider you want to use (Anthropic, OpenAI,
   Google, xAI), set in Hostinger environment variables when phase 2 starts.
   ChatGPT, Gemini and Grok chat subscriptions don't include API access, so
   each API is billed separately by its vendor.
-- Email-to-task mailbox: needs a mailbox on the Hostinger plan for the server
-  to read (IMAP). See `docs/EMAIL_TO_TASK.md`.
+- Email-to-task mailbox: `meh@taftaras.com`, waiting for the plan's free
+  email to be activated for taftaras.com in hPanel. See `docs/EMAIL_TO_TASK.md`.
