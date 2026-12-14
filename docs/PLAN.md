@@ -45,7 +45,7 @@ the Hostinger plan (Node.js + MySQL).
      lift on hover, the check pops, panels slide and fade), turned off when the
      system asks for reduced motion.
 
-## Phase 2 — knowledge
+## Phase 2 — knowledge and connections
 
 7. **Notebooks** of standalone notes, linked to tasks.
 8. **Tags and full search**, including text inside PDFs and photos (OCR).
@@ -95,17 +95,59 @@ the Hostinger plan (Node.js + MySQL).
     - Text sent to AI goes to the chosen provider's API. The app names that
       provider where AI is used, and email and file summaries are opt-in.
 
+11. **Open API and webhooks**, so Clearly can connect to other apps later:
+    - A documented REST API over lists, tasks, notes and files, used with
+      personal access tokens that each person creates, names and revokes in
+      Settings. Each token has a scope (read only, or read and write) and
+      is limited to the person's own spaces, with the same permission checks
+      as the app.
+    - Webhooks: send an HTTPS POST to an address the person chooses when a task
+      is created, completed, changed or deleted. Each request is signed with a
+      per-webhook secret so the receiver can check it came from Clearly, and
+      failed deliveries are retried for a while and shown in Settings.
+    - The web clipper (item 9) and the chat bots (item 12) use this same API.
+      It also leaves room for Zapier, Make or IFTTT connectors later.
+12. **Text yourself a task** from Telegram and WhatsApp:
+    - A Clearly bot on each. You link your account once with a one-time code
+      from Settings. After that, any message you send it becomes a task in
+      your Inbox, with the same quick-add parsing as the app (dates, `#list`,
+      `!` for starred). Photos, voice notes and files sent with the message
+      become attachments.
+    - The bot can also answer simple commands, such as "today" for what's
+      due.
+    - Telegram's bot API is free. WhatsApp needs a Meta WhatsApp Business
+      account and number, and Meta charges for some conversations. So
+      Telegram comes first, and WhatsApp follows once that account is set up.
+    - Bot tokens are server environment variables, like the other keys.
+
 ## Phase 3 — native apps
 
-11. **Windows app** (Tauri): tray icon, global quick-add hotkey, notifications.
-12. **Phone apps** (Capacitor, Android and iOS) with push reminders.
+13. **Windows app** (Tauri): tray icon, global quick-add hotkey, notifications.
+14. **Phone apps** (Capacitor, Android and iOS) with push reminders.
+15. **Google Calendar, two-way**: it sits with reminders and notifications,
+    and even with light calendar use it keeps everything in one place.
+    - Connect a Google account in Settings (OAuth, calendar access only).
+      Tasks with a due date, or a date and time, appear in a dedicated
+      "Clearly" calendar, so your own calendars stay untouched.
+    - Changes go both ways. Moving or renaming the event in Google Calendar
+      updates the task, and changing the task updates the event. Completing
+      or deleting the task removes the event.
+    - Optionally show your other calendars' events read-only in a "Today"
+      view next to your tasks, so the day's plan is in one place.
+    - Kept in sync through Google's push notifications, with a regular check
+      as a fallback. Google's OAuth tokens are stored encrypted on the server.
 
 ## Phase 4 — depth
 
-13. **Previews and capture**: PDF, image and DXF previews inside tasks; photo to
+16. **Previews and capture**: PDF, image and DXF previews inside tasks; photo to
     task; reusable templates.
-14. **Collaboration and language**: shared lists with comments; proper Hebrew
+17. **Collaboration and language**: shared lists with comments; proper Hebrew
     right-to-left support.
+18. **Attach from Google Drive and Dropbox**: pick files with each service's
+    own file picker, and either link them (always the latest version, opened
+    in Drive or Dropbox) or copy them into Clearly (works offline and is
+    found by search). Connected in Settings with each service's OAuth. Uses
+    the previews from item 16.
 
 ## Open items
 
@@ -116,3 +158,9 @@ the Hostinger plan (Node.js + MySQL).
   each API is billed separately by its vendor.
 - Email-to-task mailbox: `meh@taftaras.com`, waiting for the plan's free
   email to be activated for taftaras.com in hPanel. See `docs/EMAIL_TO_TASK.md`.
+- Integrations, when their phase starts:
+  - Telegram: a bot created with BotFather.
+  - WhatsApp: a Meta WhatsApp Business account and phone number.
+  - Google Calendar and Drive: a Google Cloud project with an OAuth client.
+  - Dropbox: a Dropbox app.
+  Each one's keys go in Hostinger environment variables, never in chat.
