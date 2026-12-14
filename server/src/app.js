@@ -10,12 +10,46 @@ import { filesRouter } from './files.js';
 import { liveRouter } from './live.js';
 import { computersRouter } from './computers.js';
 
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self' data:",
+  // https: so the app can still be pointed at another Clearly server in Settings.
+  "connect-src 'self' https:",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 const HELPER_FILE = path.resolve(import.meta.dirname, '../../helper/clearly-helper.mjs');
 
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+
+  // Security headers on every response. The app has no inline scripts, so the
+  // policy can forbid them; that blunts any injected markup (XSS). File
+  // downloads set their own stricter policy.
+  app.use((req, res, next) => {
+    res.set({
+      'Content-Security-Policy': CSP,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+    });
+    // Over HTTPS, tell browsers to use HTTPS only from now on.
+    if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
 
   const allowAll = config.corsOrigins.includes('*');
   app.use(

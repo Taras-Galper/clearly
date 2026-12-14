@@ -3,6 +3,14 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool, ensurePersonalSpace } from './db.js';
+import { limiter } from './limits.js';
+
+// bcrypt cost: about a quarter second per check, so stolen hashes are slow to crack.
+const BCRYPT_ROUNDS = 12;
+// A hash to compare against when the email is unknown, so both cases take as long.
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
+// Sessions not used for this long are signed out.
+const SESSION_IDLE_MS = Number(process.env.SESSION_IDLE_DAYS || 180) * 24 * 3600_000;
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 export const newInboxCode = () => crypto.randomBytes(6).toString('hex'); // 12 chars
@@ -28,11 +36,16 @@ export async function requireAuth(req, res, next) {
   if (!m) return res.status(401).json({ error: 'Sign in required' });
   const hash = sha256(m[1]);
   const [rows] = await pool.query(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
+    `SELECT u.*, s.last_used_at AS session_last_used FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
     [hash],
   );
   if (!rows.length) return res.status(401).json({ error: 'Session expired, sign in again' });
-  req.user = rows[0];
+  if (Date.now() - Number(rows[0].session_last_used) > SESSION_IDLE_MS) {
+    await pool.query('DELETE FROM sessions WHERE token_hash = ?', [hash]);
+    return res.status(401).json({ error: 'Session expired, sign in again' });
+  }
+  const { session_last_used: _unused, ...user } = rows[0];
+  req.user = user;
   req.tokenHash = hash;
   // Touch at most once a minute to keep writes low.
   pool
@@ -45,16 +58,11 @@ export async function requireAuth(req, res, next) {
   next();
 }
 
-// Small in-memory limiter against password guessing.
-const attempts = new Map();
-function tooManyAttempts(key) {
-  const now = Date.now();
-  const a = attempts.get(key) || { n: 0, since: now };
-  if (now - a.since > 15 * 60_000) Object.assign(a, { n: 0, since: now });
-  a.n++;
-  attempts.set(key, a);
-  return a.n > 20;
-}
+// Against password guessing: per address and email, and per address overall.
+const loginPerAccount = limiter(15 * 60_000, 20);
+const loginPerAddress = limiter(15 * 60_000, 100);
+// Against mass sign-ups from one address.
+const registerPerAddress = limiter(60 * 60_000, Number(process.env.REGISTER_PER_HOUR || 10));
 
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email().max(255),
@@ -66,6 +74,9 @@ const credentials = z.object({
 export const authRouter = Router();
 
 authRouter.post('/register', async (req, res) => {
+  if (registerPerAddress(req.ip)) {
+    return res.status(429).json({ error: 'Too many new accounts from this address. Try again in an hour.' });
+  }
   const parsed = credentials.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
   const { email, password, name, device } = parsed.data;
@@ -77,7 +88,7 @@ authRouter.post('/register', async (req, res) => {
     name: name || '',
     inbox_code: newInboxCode(),
   };
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -102,14 +113,19 @@ authRouter.post('/login', async (req, res) => {
   const parsed = credentials.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Enter your email and password' });
   const { email, password, device } = parsed.data;
-  if (tooManyAttempts(`${req.ip}|${email}`)) {
+  if (loginPerAccount(`${req.ip}|${email}`) || loginPerAddress(req.ip)) {
     return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   }
   const [rows] = await pool.query('SELECT * FROM users WHERE email = ?', [email]);
   const user = rows[0];
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-    return res.status(401).json({ error: 'Wrong email or password' });
+  const ok = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
+  if (!user || !ok) return res.status(401).json({ error: 'Wrong email or password' });
+  // Accounts made with a weaker setting get the stronger hash now.
+  if (bcrypt.getRounds(user.password_hash) < BCRYPT_ROUNDS) {
+    const stronger = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [stronger, user.id]);
   }
+  loginPerAccount.reset(`${req.ip}|${email}`);
   const token = await createSession(user.id, device);
   res.json({ token, user: publicUser(user) });
 });

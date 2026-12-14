@@ -53,7 +53,7 @@ Tests:
 ```bash
 npm test -w web                                    # quick-add parser
 DB_NAME=clearly_test DB_PASSWORD=... npm test -w server  # API, against a throwaway database
-npm run build && npm start                          # then, with Playwright installed:
+npm run build && REGISTER_PER_HOUR=1000 npm start  # then, with Playwright installed:
 node web/e2e/two-devices.mjs                        # two devices end to end
 node web/e2e/board.mjs                              # board: columns, drag and drop, sync
 SHARE_SQL_CMD="mysql clearly_test -e" node web/e2e/two-people.mjs  # two people sharing a list
@@ -66,6 +66,11 @@ node web/e2e/computers.mjs                          # AI on your computers: pair
 Clearly can send a task to the AI tools on your own PCs and put the answer back
 on the task. On each PC, a small helper connects out to the server; see
 [`helper/README.md`](helper/README.md) for setup and what it may run.
+
+## Security
+
+See [`docs/SECURITY.md`](docs/SECURITY.md) for how accounts, files and the PC
+helper are protected, and what is still open.
 
 ## Deploying
 

@@ -95,6 +95,20 @@ const toolList = (cfg) =>
     .filter(([name]) => /^[\w.-]{1,40}$/.test(name))
     .map(([name, t]) => ({ name, label: String(t.label || name).slice(0, 60) }));
 
+/** The key must never travel unencrypted, except to this same machine (testing). */
+function checkSecure(server, allowInsecure) {
+  let u;
+  try {
+    u = new URL(server);
+  } catch {
+    throw new Error(`"${server}" is not a web address`);
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !local && !allowInsecure) {
+    throw new Error(`Use an https:// address, so this computer's key is never sent unencrypted (got ${u.protocol}//).`);
+  }
+}
+
 // ---------- commands ----------
 
 async function pair(opts) {
@@ -103,6 +117,7 @@ async function pair(opts) {
   const cfg = readConfig();
   const server = opts.server || cfg.server;
   if (!server) throw new Error('Add --server with your Clearly address, e.g. --server https://api.taftaras.com');
+  checkSecure(server, opts.insecure);
   if (!cfg.tools) {
     cfg.tools = {};
     for (const [name, preset] of Object.entries(PRESETS)) if (onPath(preset.command)) cfg.tools[name] = { ...preset };
@@ -114,7 +129,7 @@ async function pair(opts) {
     platform: `${os.platform()} ${os.arch()}`.slice(0, 50),
     tools: toolList(cfg),
   });
-  writeConfig({ ...cfg, server, name, computerId: res.computerId, token: res.token });
+  writeConfig({ ...cfg, server, name, computerId: res.computerId, token: res.token, ...(opts.insecure ? { insecure: true } : {}) });
   console.log(`Paired "${name}" with your Clearly account.`);
   showTools(readConfig());
   console.log('\nNow start it with:  node clearly-helper.mjs run');
@@ -201,7 +216,8 @@ export function runTool(tool, prompt, { signal, timeoutMs } = {}) {
 
 async function run() {
   let cfg = readConfig();
-  if (!cfg.token) throw new Error('Not paired yet. In Clearly: Settings → Computers → Pair a computer.');
+  if (!cfg.token) throw new Error('Not paired yet. In Clearly: Settings → AI on your computers → Pair a computer.');
+  checkSecure(cfg.server, cfg.insecure);
   log(`Clearly helper ${VERSION} for "${cfg.name}", connecting to ${cfg.server}`);
   showTools(cfg);
 

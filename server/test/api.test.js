@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.REGISTER_PER_HOUR = '10000'; // tests make many accounts from one address
 process.env.UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'clearly-up-'));
 const { migrate, pool } = await import('../src/db.js');
 const { createApp } = await import('../src/app.js');
@@ -422,4 +423,71 @@ test('AI on your computers: pair, isolation, run through the helper, cancel, unp
   } finally {
     running.kill();
   }
+});
+
+test('security: headers, session expiry, stronger password hash, safe file types', async () => {
+  // Headers on API answers and on the app itself.
+  const res = await fetch(`${base}/health`);
+  assert.match(res.headers.get('content-security-policy'), /default-src 'self'.*script-src 'self'.*frame-ancestors 'none'/);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.equal(res.headers.get('x-powered-by'), null);
+  assert.equal(res.headers.get('strict-transport-security'), null, 'HSTS only over HTTPS');
+  const secure = await fetch(`${base}/health`, { headers: { 'x-forwarded-proto': 'https' } });
+  assert.equal(secure.headers.get('strict-transport-security'), 'max-age=31536000');
+
+  // Sessions not used for 180 days are signed out.
+  const a = await signUp();
+  const hash = crypto.createHash('sha256').update(a.token).digest('hex');
+  await pool.query('UPDATE sessions SET last_used_at = ? WHERE token_hash = ?', [Date.now() - 181 * 24 * 3600_000, hash]);
+  assert.equal((await call('GET', '/auth/me', { token: a.token })).status, 401);
+  const [left] = await pool.query('SELECT 1 FROM sessions WHERE token_hash = ?', [hash]);
+  assert.equal(left.length, 0, 'the expired session is deleted');
+
+  // New accounts use cost 12; older cost-10 hashes are upgraded at sign-in.
+  const bcrypt = (await import('bcryptjs')).default;
+  const [[u]] = await pool.query('SELECT password_hash FROM users WHERE id = ?', [a.user.id]);
+  assert.equal(bcrypt.getRounds(u.password_hash), 12);
+  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash('password123', 10), a.user.id]);
+  assert.equal((await call('POST', '/auth/login', { body: { email: a.user.email, password: 'password123' } })).status, 200);
+  const [[u2]] = await pool.query('SELECT password_hash FROM users WHERE id = ?', [a.user.id]);
+  assert.equal(bcrypt.getRounds(u2.password_hash), 12);
+  assert.equal((await call('POST', '/auth/login', { body: { email: 'nobody@example.com', password: 'password123' } })).status, 401);
+
+  // A file whose stored type is not a plain media type is served as a download type.
+  const b = await signUp();
+  const taskId = crypto.randomUUID();
+  const attId = crypto.randomUUID();
+  const t0 = Date.now();
+  await call('POST', '/sync', {
+    token: b.token,
+    body: {
+      cursors: {},
+      changes: {
+        tasks: [{ id: taskId, listId: 'inbox', title: 'x', clientMtime: t0 }],
+        attachments: [{ id: attId, taskId, filename: 'a.html', mime: 'text/html; charset=utf-8\r\nX-Evil: 1', size: 5, clientMtime: t0 }],
+      },
+    },
+  });
+  const form = new FormData();
+  form.append('file', new Blob(['<b>x</b>']), 'a.html');
+  assert.equal((await call('PUT', `/attachments/${attId}/file`, { token: b.token, form })).status, 200);
+  await pool.query('UPDATE attachments SET mime = ? WHERE id = ?', ['text/html; charset=utf-8\r\nX-Evil: 1', attId]);
+  const file = await fetch(`${base}/attachments/${attId}/file`, { headers: { authorization: `Bearer ${b.token}` } });
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(file.headers.get('x-evil'), null);
+  assert.match(file.headers.get('content-security-policy'), /sandbox/);
+});
+
+test('helper refuses to send its key over plain http', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const helperPath = new URL('../../helper/clearly-helper.mjs', import.meta.url).pathname;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clearly-helper-'));
+  const r = spawnSync(process.execPath, [helperPath, 'pair', 'AAAA-BBBB', '--server', 'http://example.com'], {
+    env: { ...process.env, CLEARLY_HELPER_HOME: home },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /https:\/\//);
 });

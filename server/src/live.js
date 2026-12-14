@@ -8,6 +8,7 @@ import { pool } from './db.js';
  * pulls. If a proxy breaks the stream, the client falls back to polling.
  */
 const subscribers = new Map(); // userId -> Set<{ res, device }>
+const MAX_STREAMS_PER_USER = 20;
 
 export function notifyUser(userId, fromDevice = '', event = 'changed', data = {}) {
   const subs = subscribers.get(userId);
@@ -39,10 +40,17 @@ liveRouter.get('/', requireAuth, (req, res) => {
   });
   res.flushHeaders();
   res.write(': connected\n\n');
-  const sub = { res, device: req.get('x-clearly-device') || '' };
+  const sub = { res, device: String(req.get('x-clearly-device') || '').slice(0, 100) };
   const userId = req.user.id;
   if (!subscribers.has(userId)) subscribers.set(userId, new Set());
-  subscribers.get(userId).add(sub);
+  // Cap open streams per account; the oldest gives way (its app reconnects or polls).
+  const subs = subscribers.get(userId);
+  if (subs.size >= MAX_STREAMS_PER_USER) {
+    const oldest = subs.values().next().value;
+    subs.delete(oldest);
+    oldest.res.end();
+  }
+  subs.add(sub);
   const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
   req.on('close', () => {
     clearInterval(ping);

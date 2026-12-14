@@ -23,7 +23,8 @@ export function useThumbUrl(att?: Attachment): string | null {
     if (!blob) return setUrl(null);
     const u = URL.createObjectURL(blob);
     setUrl(u);
-    return () => URL.revokeObjectURL(u);
+    // Release a moment later: the image may still show it until the new one renders.
+    return () => void setTimeout(() => URL.revokeObjectURL(u), 1000);
   }, [blob]);
   return url;
 }
@@ -210,7 +211,8 @@ export function Viewer() {
     })().catch((e) => alive && setError((e as Error).message));
     return () => {
       alive = false;
-      if (made) URL.revokeObjectURL(made);
+      const old = made;
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
     };
   }, [att]);
 

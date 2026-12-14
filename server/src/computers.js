@@ -5,6 +5,7 @@ import { pool, withSpaceLock, roleIn, canWrite } from './db.js';
 import { requireAuth } from './auth.js';
 import { notifySpace, notifyUser } from './live.js';
 import { cleanNotes } from './entities.js';
+import { limiter } from './limits.js';
 
 /**
  * AI on your computers. A small helper program (helper/clearly-helper.mjs)
@@ -39,15 +40,7 @@ function newPairCode() {
 const normalizeCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Rate limit pairing attempts per address, so codes cannot be guessed.
-const pairAttempts = new Map();
-function tooManyPairs(ip) {
-  const now = Date.now();
-  const a = pairAttempts.get(ip) || { n: 0, since: now };
-  if (now - a.since > 15 * 60_000) Object.assign(a, { n: 0, since: now });
-  a.n++;
-  pairAttempts.set(ip, a);
-  return a.n > 10;
-}
+const tooManyPairs = limiter(15 * 60_000, 10);
 
 // Open helper streams: computerId -> Set<res>.
 const streams = new Map();
@@ -224,7 +217,14 @@ computersRouter.get('/helper/stream', requireComputer, (req, res) => {
   res.write(': connected\n\n');
   const id = req.computer.id;
   if (!streams.has(id)) streams.set(id, new Set());
-  streams.get(id).add(res);
+  // One helper per PC; a few streams cover reconnects. Close the oldest beyond that.
+  const open = streams.get(id);
+  if (open.size >= 3) {
+    const oldest = open.values().next().value;
+    open.delete(oldest);
+    oldest.end();
+  }
+  open.add(res);
   notifyUser(req.computer.user_id, '', 'computers');
   const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
   req.on('close', () => {

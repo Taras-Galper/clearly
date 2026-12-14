@@ -9,6 +9,7 @@ import { requireAuth } from './auth.js';
 import { notifySpace } from './live.js';
 
 const ID = /^[0-9a-f-]{36}$/i;
+const SAFE_MIME = /^[\w.+-]{1,60}\/[\w.+-]{1,80}$/;
 
 /** Files are stored per space: UPLOAD_DIR/<space id>/<attachment id>. */
 export function filePath(spaceId, attachmentId) {
@@ -98,7 +99,8 @@ filesRouter.get('/:id/file', requireAuth, async (req, res) => {
   const name = rows[0].filename || 'file';
   const disposition = req.query.download ? 'attachment' : 'inline';
   res.set({
-    'Content-Type': rows[0].mime,
+    // The type comes from the uploading device: use it only if it is a plain media type.
+    'Content-Type': SAFE_MIME.test(rows[0].mime || '') ? rows[0].mime : 'application/octet-stream',
     'Content-Disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(name)}`,
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
