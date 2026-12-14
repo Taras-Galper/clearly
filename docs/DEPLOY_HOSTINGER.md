@@ -52,6 +52,9 @@ Set these on the Node.js website. Never commit them to the repository.
 For email to task, also set the `MAIL_*` and `IMAP_*` variables in
 [EMAIL_TO_TASK.md](EMAIL_TO_TASK.md).
 
+For the Telegram bot, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` and
+`PUBLIC_URL`. See [TELEGRAM.md](TELEGRAM.md).
+
 ## 4. Check it
 
 - `https://<address>/api/health` should answer `{"ok":true,...}`.

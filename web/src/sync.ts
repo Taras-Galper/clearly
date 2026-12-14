@@ -484,6 +484,21 @@ export const renameComputer = (id: string, name: string) =>
 export const listRuns = (taskId: string) =>
   api<{ runs: AiRun[] }>(`/computers/runs?taskId=${encodeURIComponent(taskId)}`).then((r) => r.runs);
 export const cancelRun = (id: string) => api(`/computers/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+// ---------- Telegram bot ----------
+
+export interface TelegramStatus {
+  enabled: boolean;
+  bot?: string | null;
+  linked?: { name: string; linkedAt: number }[];
+}
+export const telegramStatus = () => api<TelegramStatus>('/telegram');
+export const telegramLink = () =>
+  api<{ code: string; url: string | null; expiresAt: number }>('/telegram/link', {
+    method: 'POST',
+    body: JSON.stringify({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+  });
+export const telegramUnlink = () => api('/telegram/link', { method: 'DELETE' });
+
 export async function sendRun(body: { computerId: string; taskId: string; tool: string; prompt: string }) {
   await syncNow(); // the server must have the task first
   return (await api<{ run: AiRun }>('/computers/runs', { method: 'POST', body: JSON.stringify(body) })).run;

@@ -15,6 +15,7 @@ import {
 } from '../sync';
 import { Icon } from './Icon';
 import { ComputersSettings } from './Computers';
+import { TelegramSettings } from './Telegram';
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 let deferredInstall: InstallPrompt | null = null;
@@ -205,6 +206,8 @@ function SignedIn() {
           <p className="muted-text">Email to task is not turned on for this server yet.</p>
         )}
       </section>
+
+      <TelegramSettings />
 
       <ComputersSettings />
 

@@ -59,6 +59,7 @@ node web/e2e/board.mjs                              # board: columns, drag and d
 SHARE_SQL_CMD="mysql clearly_test -e" node web/e2e/two-people.mjs  # two people sharing a list
 FIXTURES=/path/to/samples node web/e2e/previews.mjs  # file previews (folder with plumber-quote.pdf, kitchen-plan.dxf, specs.docx)
 node web/e2e/computers.mjs                          # AI on your computers: pair, send, answer, unpair
+TELEGRAM_BOT_TOKEN=... TELEGRAM_TEST_USER=... node web/e2e/telegram.mjs  # Telegram bot (same made-up values as the server)
 ```
 
 ## AI on your computers
@@ -66,6 +67,12 @@ node web/e2e/computers.mjs                          # AI on your computers: pair
 Clearly can send a task to the AI tools on your own PCs and put the answer back
 on the task. On each PC, a small helper connects out to the server; see
 [`helper/README.md`](helper/README.md) for setup and what it may run.
+
+## Telegram
+
+Send or forward anything to Clearly's Telegram bot, including WhatsApp shares,
+and it becomes a task in your Inbox, with a due date when the text names one.
+See [`docs/TELEGRAM.md`](docs/TELEGRAM.md).
 
 ## Security
 

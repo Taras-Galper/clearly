@@ -1,0 +1,393 @@
+import crypto from 'node:crypto';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Router } from 'express';
+import { z } from 'zod';
+import { config } from './config.js';
+import { pool, withSpaceLock } from './db.js';
+import { requireAuth } from './auth.js';
+import { applyChange } from './sync.js';
+import { cleanNotes } from './entities.js';
+import { storeFile } from './files.js';
+import { notifySpace } from './live.js';
+import { limiter } from './limits.js';
+import { messageToDraft } from './duetext.js';
+
+/**
+ * Telegram bot: a message, or a message forwarded or shared to the bot (from
+ * WhatsApp too), becomes a task in the linked account's Inbox, with a due date
+ * when the text names one. Photos and files come along as attachments.
+ *
+ * Settings (environment variables only):
+ * - TELEGRAM_BOT_TOKEN: from BotFather. Without it the bot is off.
+ * - TELEGRAM_ALLOWED_USERS: Telegram user IDs allowed to use the bot, comma
+ *   separated. Everyone else is ignored without a reply. Empty means nobody.
+ * - PUBLIC_URL: the server's https address, to register the webhook with
+ *   Telegram on start.
+ *
+ * Safety:
+ * - Telegram calls POST /api/telegram/webhook with a secret header, derived
+ *   from the bot token; requests without it are refused.
+ * - A Telegram user is linked to a Clearly account with a single-use code made
+ *   in that account's Settings, valid for 10 minutes. Even an allowed user
+ *   can't add tasks until linked, and only to the account that made the code.
+ * - Each update is handled once, even when Telegram resends it.
+ */
+
+const LINK_TTL = 10 * 60_000;
+const MAX_FILE = 20 * 1024 * 1024; // the Bot API's download limit
+const GROUP_WINDOW = 5 * 60_000;
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// --- settings -----------------------------------------------------------------
+
+let settings = null;
+export function configureTelegram(env = process.env) {
+  const token = (env.TELEGRAM_BOT_TOKEN || '').trim();
+  if (!/^\d+:[\w-]{20,}$/.test(token)) {
+    if (token) console.error('Telegram bot is off: TELEGRAM_BOT_TOKEN does not look like a bot token.');
+    settings = null;
+    return false;
+  }
+  const allowed = new Set(
+    String(env.TELEGRAM_ALLOWED_USERS || '')
+      .split(/[\s,]+/)
+      .filter((s) => /^\d{1,20}$/.test(s)),
+  );
+  settings = {
+    token,
+    allowed,
+    // Telegram sends this back in a header on every webhook call.
+    secret: crypto.createHmac('sha256', token).update('clearly-telegram-webhook').digest('hex'),
+    publicUrl: (env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+    username: (env.TELEGRAM_BOT_USERNAME || '').trim().replace(/^@/, '') || null,
+  };
+  return true;
+}
+configureTelegram();
+export const telegramEnabled = () => settings !== null;
+
+// Calls to Telegram go through here, so tests can stand in for Telegram.
+let telegramFetch = (url, init) => fetch(url, init);
+export function setTelegramFetch(fn) {
+  telegramFetch = fn;
+}
+async function callTelegram(method, body) {
+  const res = await telegramFetch(`https://api.telegram.org/bot${settings.token}/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) throw new Error(`Telegram ${method} failed: ${data.description || res.status}`);
+  return data.result;
+}
+
+/** On start: learn the bot's username and point Telegram at our webhook. */
+export async function startTelegram() {
+  if (!settings) return;
+  try {
+    const me = await callTelegram('getMe');
+    settings.username ??= me.username;
+  } catch (err) {
+    console.error('Telegram: could not read the bot\'s name:', err.message);
+  }
+  if (!settings.publicUrl.startsWith('https://')) {
+    console.error('Telegram webhook not set: PUBLIC_URL must be the https address of this server.');
+    return;
+  }
+  try {
+    await callTelegram('setWebhook', {
+      url: `${settings.publicUrl}/api/telegram/webhook`,
+      secret_token: settings.secret,
+      allowed_updates: ['message'],
+      max_connections: 5,
+    });
+    console.log('Telegram webhook set.');
+  } catch (err) {
+    console.error('Telegram: could not set the webhook:', err.message);
+  }
+}
+
+// --- linking (from Settings) ----------------------------------------------------
+
+const validTz = (tz) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const telegramRouter = Router();
+
+telegramRouter.get('/', requireAuth, async (req, res) => {
+  if (!settings) return res.json({ enabled: false });
+  const [rows] = await pool.query('SELECT name, created_at FROM telegram_accounts WHERE user_id = ? ORDER BY created_at', [req.user.id]);
+  res.json({ enabled: true, bot: settings.username, linked: rows.map((r) => ({ name: r.name, linkedAt: Number(r.created_at) })) });
+});
+
+telegramRouter.post('/link', requireAuth, async (req, res) => {
+  if (!settings) return res.status(503).json({ error: 'The Telegram bot is not set up on this server' });
+  const tz = z.string().max(64).refine(validTz).safeParse(req.body?.tz);
+  const code = crypto.randomBytes(18).toString('base64url'); // 24 chars, fits Telegram's /start
+  await pool.query('DELETE FROM telegram_link_codes WHERE user_id = ? OR expires_at < ?', [req.user.id, Date.now()]);
+  const expiresAt = Date.now() + LINK_TTL;
+  await pool.query('INSERT INTO telegram_link_codes (code_hash, user_id, tz, expires_at) VALUES (?, ?, ?, ?)', [
+    sha256(code),
+    req.user.id,
+    tz.success ? tz.data : 'UTC',
+    expiresAt,
+  ]);
+  res.status(201).json({
+    code,
+    expiresAt,
+    url: settings.username ? `https://t.me/${settings.username}?start=${code}` : null,
+  });
+});
+
+telegramRouter.delete('/link', requireAuth, async (req, res) => {
+  await pool.query('DELETE FROM telegram_accounts WHERE user_id = ?', [req.user.id]);
+  await pool.query('DELETE FROM telegram_link_codes WHERE user_id = ?', [req.user.id]);
+  res.json({ ok: true });
+});
+
+// --- webhook ------------------------------------------------------------------
+
+const perSender = limiter(60_000, 30);
+
+function secretOk(header) {
+  const a = Buffer.from(String(header || ''));
+  const b = Buffer.from(settings.secret);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Answer Telegram in the webhook response itself: no extra call needed. */
+const reply = (res, chatId, text) => res.json({ method: 'sendMessage', chat_id: chatId, text, disable_web_page_preview: true });
+
+telegramRouter.post('/webhook', async (req, res) => {
+  if (!settings) return res.status(404).json({ error: 'Not found' });
+  if (!secretOk(req.get('x-telegram-bot-api-secret-token'))) return res.status(401).json({ error: 'Unauthorized' });
+
+  const update = req.body || {};
+  const msg = update.message;
+  const from = msg?.from;
+  // Only private chats with allowed people; everyone else gets no answer at all.
+  if (!msg || !from || from.is_bot || msg.chat?.type !== 'private' || !settings.allowed.has(String(from.id))) {
+    return res.json({});
+  }
+  if (perSender(String(from.id))) return res.json({});
+
+  // Telegram resends an update until it gets a 200; handle each one once.
+  if (Number.isSafeInteger(update.update_id)) {
+    const [seen] = await pool.query('INSERT IGNORE INTO mail_seen (message_key, created_at) VALUES (?, ?)', [
+      sha256(`telegram:${update.update_id}`),
+      Date.now(),
+    ]);
+    if (!seen.affectedRows) return res.json({});
+  }
+
+  const chatId = msg.chat.id;
+  const text = String(msg.text ?? msg.caption ?? '');
+
+  const start = /^\/start(?:@\w+)?(?:\s+([\w-]{1,64}))?\s*$/.exec(text);
+  if (start) return reply(res, chatId, await link(from, chatId, start[1]));
+
+  const [acct] = await pool.query('SELECT user_id, tz FROM telegram_accounts WHERE telegram_id = ?', [String(from.id)]);
+  if (!acct.length) return reply(res, chatId, 'This chat is not linked yet. In Clearly, open Settings → Telegram → Link Telegram.');
+  if (/^\/(help)(?:@\w+)?\s*$/.test(text)) return reply(res, chatId, 'Send or forward me anything and it becomes a task in your Clearly Inbox.');
+
+  const result = await messageToTask(msg, acct[0].user_id, acct[0].tz);
+  if (!result) return res.json({});
+  return reply(res, chatId, result);
+});
+
+async function link(from, chatId, code) {
+  if (!code) {
+    const [rows] = await pool.query('SELECT 1 FROM telegram_accounts WHERE telegram_id = ?', [String(from.id)]);
+    return rows.length
+      ? 'Send or forward me anything and it becomes a task in your Clearly Inbox.'
+      : 'To link this chat, open Clearly: Settings → Telegram → Link Telegram.';
+  }
+  const hash = sha256(code);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT user_id, tz, expires_at FROM telegram_link_codes WHERE code_hash = ? FOR UPDATE', [hash]);
+    await conn.query('DELETE FROM telegram_link_codes WHERE code_hash = ?', [hash]);
+    if (!rows.length || Number(rows[0].expires_at) < Date.now()) {
+      await conn.commit();
+      return 'That link has expired. In Clearly, open Settings → Telegram and tap Link Telegram again.';
+    }
+    const name = [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 100) || (from.username ? `@${from.username}` : 'Telegram');
+    await conn.query(
+      `INSERT INTO telegram_accounts (telegram_id, user_id, chat_id, name, tz, created_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), chat_id = VALUES(chat_id), name = VALUES(name), tz = VALUES(tz), created_at = VALUES(created_at)`,
+      [String(from.id), rows[0].user_id, String(chatId), name, rows[0].tz, Date.now()],
+    );
+    await conn.commit();
+    return 'Linked to Clearly. Send or forward me anything and it becomes a task in your Inbox.';
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+// --- message → task -------------------------------------------------------------
+
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const textToHtml = (text) =>
+  String(text)
+    .split(/\n{2,}/)
+    .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+
+function forwardedFrom(msg) {
+  const o = msg.forward_origin;
+  if (o) {
+    if (o.type === 'user') return [o.sender_user?.first_name, o.sender_user?.last_name].filter(Boolean).join(' ');
+    if (o.type === 'hidden_user') return o.sender_user_name || '';
+    if (o.type === 'chat') return o.sender_chat?.title || '';
+    if (o.type === 'channel') return o.chat?.title || '';
+  }
+  if (msg.forward_from) return [msg.forward_from.first_name, msg.forward_from.last_name].filter(Boolean).join(' ');
+  return msg.forward_sender_name || msg.forward_from_chat?.title || '';
+}
+
+const SAFE_MIME = /^[\w.+-]{1,60}\/[\w.+-]{1,80}$/;
+const safeMime = (m, dflt = 'application/octet-stream') => (SAFE_MIME.test(m || '') ? m : dflt);
+
+/** The file in a message, if any: { fileId, name, mime, size }. */
+function fileOf(msg) {
+  if (msg.photo?.length) {
+    const p = msg.photo[msg.photo.length - 1]; // largest size
+    return { fileId: p.file_id, name: `photo-${msg.message_id}.jpg`, mime: 'image/jpeg', size: p.file_size };
+  }
+  for (const kind of ['document', 'video', 'audio', 'voice', 'video_note', 'animation']) {
+    const f = msg[kind];
+    if (!f) continue;
+    const ext = { video: 'mp4', audio: 'mp3', voice: 'ogg', video_note: 'mp4', animation: 'mp4' }[kind] || 'bin';
+    return {
+      fileId: f.file_id,
+      name: f.file_name || `${kind}-${msg.message_id}.${ext}`,
+      mime: safeMime(f.mime_type, kind === 'voice' ? 'audio/ogg' : 'application/octet-stream'),
+      size: f.file_size,
+    };
+  }
+  return null;
+}
+
+async function download(file) {
+  if (file.size && (file.size > MAX_FILE || file.size > config.maxUploadBytes)) return null;
+  const info = await callTelegram('getFile', { file_id: file.fileId });
+  if (!info.file_path || !/^[\w./-]+$/.test(info.file_path)) return null;
+  const res = await telegramFetch(`https://api.telegram.org/file/bot${settings.token}/${info.file_path}`, {
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) return null;
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_FILE || buf.length > config.maxUploadBytes) return null;
+  const tmp = path.join(os.tmpdir(), `clearly-tg-${crypto.randomUUID()}`);
+  await fsp.writeFile(tmp, buf);
+  return { tmp, size: buf.length };
+}
+
+const formatDue = (date, time) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return time ? `${day}, ${time}` : day;
+};
+
+/** Make (or, for an album, add to) a task. Returns the reply text, or null. */
+async function messageToTask(msg, userId, tz) {
+  const text = String(msg.text ?? msg.caption ?? '');
+  const file = fileOf(msg);
+  if (!text.trim() && !file) return 'I can add text, photos and files. This kind of message isn’t supported yet.';
+
+  const sentAt = Number.isFinite(msg.date) ? new Date(msg.date * 1000) : new Date();
+  const draft = messageToDraft(text, sentAt, tz || 'UTC');
+  let fileNote = '';
+  let stored = null;
+  if (file) {
+    stored = await download(file).catch((err) => {
+      console.error('Telegram file download failed:', err.message);
+      return null;
+    });
+    if (!stored) fileNote = `<p><em>${esc(file.name)} could not be attached (over ${Math.round(Math.min(MAX_FILE, config.maxUploadBytes) / 1048576)} MB, or not downloadable).</em></p>`;
+  }
+
+  const origin = forwardedFrom(msg);
+  const notes = cleanNotes(
+    (origin ? `<p><em>Forwarded from ${esc(origin)}</em></p>` : '') + (draft.notesText ? textToHtml(draft.notesText) : '') + fileNote,
+  );
+  const title = draft.title || (file ? file.name : 'Telegram message');
+  const now = Date.now();
+  const spaceId = userId; // the personal space, whose Inbox this goes to
+  let taskId = crypto.randomUUID();
+  let addedToAlbum = false;
+
+  try {
+    await withSpaceLock(spaceId, async (conn, nextRev) => {
+      // Photos sent together arrive one message each; keep them on one task.
+      if (msg.media_group_id) {
+        const groupKey = sha256(`tg-group:${msg.chat.id}:${msg.media_group_id}`);
+        const [g] = await conn.query('SELECT task_id FROM telegram_groups WHERE group_key = ? AND created_at > ?', [groupKey, now - GROUP_WINDOW]);
+        if (g.length) {
+          taskId = g[0].task_id;
+          addedToAlbum = true;
+        } else {
+          await conn.query('REPLACE INTO telegram_groups (group_key, task_id, created_at) VALUES (?, ?, ?)', [groupKey, taskId, now]);
+        }
+      }
+      if (!addedToAlbum) {
+        await applyChange(conn, nextRev, userId, spaceId, 'tasks', {
+          id: taskId,
+          createdAt: now,
+          clientMtime: now,
+          deleted: 0,
+          cols: {
+            list_id: 'inbox',
+            title: title.slice(0, 1000),
+            notes,
+            due_date: draft.dueDate,
+            due_time: draft.dueTime,
+            position: -now,
+          },
+        });
+        await conn.query('UPDATE tasks SET source = ? WHERE id = ?', ['telegram', taskId]);
+      } else if (draft.title) {
+        // A caption on a later photo of the album: add it to the notes.
+        const [t] = await conn.query('SELECT notes FROM tasks WHERE id = ?', [taskId]);
+        if (t.length) {
+          await applyChange(conn, nextRev, userId, spaceId, 'tasks', {
+            id: taskId,
+            clientMtime: now,
+            deleted: 0,
+            cols: { notes: cleanNotes((t[0].notes || '') + textToHtml(text)) },
+          });
+        }
+      }
+      if (stored) {
+        const attId = crypto.randomUUID();
+        await applyChange(conn, nextRev, userId, spaceId, 'attachments', {
+          id: attId,
+          createdAt: now,
+          clientMtime: now,
+          deleted: 0,
+          cols: { task_id: taskId, filename: file.name.slice(0, 255), mime: file.mime, size: stored.size },
+        });
+        await storeFile(conn, nextRev, spaceId, attId, stored.tmp, { size: stored.size, mime: file.mime });
+      }
+    });
+  } finally {
+    if (stored) await fsp.unlink(stored.tmp).catch(() => {});
+  }
+  notifySpace(spaceId);
+  if (addedToAlbum) return null; // one reply per album
+  return `Added to Inbox: ${title}${draft.dueDate ? `\nDue ${formatDue(draft.dueDate, draft.dueTime)}` : ''}`;
+}

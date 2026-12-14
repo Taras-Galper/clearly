@@ -50,6 +50,16 @@ What protects Clearly, from the review of 14 December 2026, and what is still op
 - Task details sent with a prompt are labelled as information, not
   instructions.
 
+**Telegram bot**
+- Only the Telegram user IDs in `TELEGRAM_ALLOWED_USERS` are served, in private
+  chats only. Everyone else gets no reply. An empty setting means nobody.
+- Webhook calls must carry a secret header derived from the bot token.
+- Linking needs a single-use, 10-minute code from the account's own Settings.
+- Text from messages is stored as text, never as markup. Files are capped at
+  20 MB, and their types are cleaned up before they are stored.
+- The token lives only in the server's environment variables. See
+  [TELEGRAM.md](TELEGRAM.md).
+
 **Secrets**
 - None are in the repository or its history (scanned for API key, token, key
   file and password patterns). `server/.env.example` holds placeholders only.
