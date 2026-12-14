@@ -22,6 +22,8 @@ const PATHS: Record<string, string> = {
   board: 'M4 5h4.5v14H4zM9.75 5h4.5v9h-4.5zM15.5 5H20v11h-4.5z',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5',
   chevron: 'M9 5l7 7-7 7',
+  computer: 'M4 5h16v11H4zM9 20h6M12 16v4',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
 };
 
 export function Icon({ name, size = 18, filled = false }: { name: keyof typeof PATHS | string; size?: number; filled?: boolean }) {

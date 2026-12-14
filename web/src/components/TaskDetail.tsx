@@ -5,6 +5,7 @@ import { createTask, deleteTask, restoreFromArchive, setDone, updateTask } from 
 import { addDays, today } from '../dates';
 import { Icon } from './Icon';
 import { Attachments } from './Attachments';
+import { AskAI } from './Computers';
 import { celebrate } from '../celebrate';
 
 // The rich-text editor is the heaviest part of the app; load it on first use.
@@ -192,6 +193,8 @@ export function TaskDetail(props: { task: Task; lists: List[]; allTasks: Task[];
           <h3>Files</h3>
           <Attachments taskId={task.id} />
         </section>
+
+        <AskAI task={task} />
       </div>
 
       <footer className="detail-foot">

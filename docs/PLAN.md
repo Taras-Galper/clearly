@@ -58,6 +58,28 @@ the Hostinger plan (Node.js + MySQL).
      empty states, a small confetti burst when a task is completed, smooth
      transitions between views, and loading shimmers in place of blank
      boxes. Motion still turns off when the system asks for reduced motion.
+   - **AI on your computers**, built at the user's request: Clearly can hand
+     a task to the AI tools running on your own PCs at home and at work, and
+     the answer comes back onto the task.
+     - A small helper program (`helper/clearly-helper.mjs`, Node.js, no
+       installs) runs on each PC. It only connects out to the Clearly server,
+       so nothing on the PC is opened to the internet.
+     - Pairing: Settings → AI on your computers → Pair a computer gives a
+       one-time code (works once, for 10 minutes). The PC pairs with it and
+       gets its own key; the server keeps only a hash of it. Each PC shows as
+       online or offline with its AI tools, and Unpair (in Settings, or
+       `unpair` on the PC) locks it out at once and cancels its waiting work.
+     - Only the account that paired a PC can send it work, list it or read its
+       answers; people a list is shared with cannot.
+     - Clearly sends a prompt and the name of a tool. The PC runs only tools
+       listed in its own config file (Claude Code and Codex are set up when
+       found), with the prompt on standard input, so Clearly can never make a
+       PC run a command.
+     - In task details, "AI on your computers": pick a PC and a tool, write
+       what the AI should do (the task's title and notes are added unless you
+       untick it), and send. You can see it waiting, working, done or failed,
+       and cancel it. The answer is shown there and added to the task's
+       notes. A prompt for an offline PC waits for it for up to a day.
 
 ## Phase 2 — knowledge and connections
 
@@ -135,6 +157,8 @@ the Hostinger plan (Node.js + MySQL).
 ## Phase 3 — native apps
 
 13. **Windows app** (Tauri): tray icon, global quick-add hotkey, notifications.
+    The computers helper moves into the Windows app here, so it runs from the
+    tray without a terminal.
 14. **Phone apps** (Capacitor, Android and iOS) with push reminders.
 15. **Google Calendar, two-way**: it sits with reminders and notifications,
     and even with light calendar use it keeps everything in one place.

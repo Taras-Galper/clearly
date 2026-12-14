@@ -403,6 +403,17 @@ async function liveLoop(signal: AbortSignal) {
           const event = buf.slice(0, i);
           buf = buf.slice(i + 2);
           if (event.includes('event: changed')) scheduleSync(150);
+          // AI on your computers: run and computer updates for open screens.
+          const m = /^event: (runs|computers)\ndata: (.*)$/m.exec(event);
+          if (m) {
+            let detail = {};
+            try {
+              detail = JSON.parse(m[2]);
+            } catch {
+              /* no details */
+            }
+            window.dispatchEvent(new CustomEvent(`clearly:${m[1]}`, { detail }));
+          }
         }
       }
     } catch {
@@ -436,6 +447,49 @@ function stopBackground() {
   window.removeEventListener('online', onWake);
   document.removeEventListener('visibilitychange', onVisible);
 }
+
+// ---------- AI on your computers ----------
+
+export interface Computer {
+  id: string;
+  name: string;
+  platform: string;
+  tools: { name: string; label?: string }[];
+  online: boolean;
+  lastSeenAt: number | null;
+  createdAt: number;
+}
+
+export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+export interface AiRun {
+  id: string;
+  computerId: string;
+  computerName: string;
+  taskId: string;
+  tool: string;
+  prompt: string;
+  status: RunStatus;
+  output: string;
+  error: string;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export const listComputers = () => api<{ computers: Computer[] }>('/computers').then((r) => r.computers);
+export const newPairCode = () => api<{ code: string; expiresAt: number }>('/computers/pair-code', { method: 'POST' });
+export const unpairComputer = (id: string) => api(`/computers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const renameComputer = (id: string, name: string) =>
+  api(`/computers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+export const listRuns = (taskId: string) =>
+  api<{ runs: AiRun[] }>(`/computers/runs?taskId=${encodeURIComponent(taskId)}`).then((r) => r.runs);
+export const cancelRun = (id: string) => api(`/computers/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+export async function sendRun(body: { computerId: string; taskId: string; tool: string; prompt: string }) {
+  await syncNow(); // the server must have the task first
+  return (await api<{ run: AiRun }>('/computers/runs', { method: 'POST', body: JSON.stringify(body) })).run;
+}
+/** Where a PC downloads the helper program. */
+export const helperUrl = () => `${apiBase()}/helper/clearly-helper.mjs`;
 
 /** The private email-to-task address for the signed-in account. */
 export function inboxAddress(): string | null {

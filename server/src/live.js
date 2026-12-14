@@ -9,12 +9,12 @@ import { pool } from './db.js';
  */
 const subscribers = new Map(); // userId -> Set<{ res, device }>
 
-export function notifyUser(userId, fromDevice = '') {
+export function notifyUser(userId, fromDevice = '', event = 'changed', data = {}) {
   const subs = subscribers.get(userId);
   if (!subs) return;
   for (const s of subs) {
     if (fromDevice && s.device === fromDevice) continue;
-    s.res.write(`event: changed\ndata: {}\n\n`);
+    s.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 }
 

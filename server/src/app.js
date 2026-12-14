@@ -8,6 +8,9 @@ import { authRouter } from './auth.js';
 import { syncRouter } from './sync.js';
 import { filesRouter } from './files.js';
 import { liveRouter } from './live.js';
+import { computersRouter } from './computers.js';
+
+const HELPER_FILE = path.resolve(import.meta.dirname, '../../helper/clearly-helper.mjs');
 
 export function createApp() {
   const app = express();
@@ -32,6 +35,12 @@ export function createApp() {
   app.use('/api/sync', syncRouter);
   app.use('/api/attachments', filesRouter);
   app.use('/api/live', liveRouter);
+  app.use('/api/computers', computersRouter);
+  // The helper program for PCs, downloaded from Settings → Computers.
+  app.get('/api/helper/clearly-helper.mjs', (_req, res) => {
+    res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Disposition': 'attachment; filename="clearly-helper.mjs"', 'Cache-Control': 'no-cache' });
+    res.sendFile(HELPER_FILE);
+  });
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 

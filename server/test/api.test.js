@@ -318,3 +318,108 @@ test('multi-user: shared space with editor and viewer, isolation, live attributi
   form2.append('file', new Blob(['nope'], { type: 'text/plain' }), 'list.txt');
   assert.equal((await call('PUT', `/attachments/${attId}/file`, { token: viewer.token, form: form2 })).status, 403);
 });
+
+test('AI on your computers: pair, isolation, run through the helper, cancel, unpair', async () => {
+  const { spawn } = await import('node:child_process');
+  const a = await signUp();
+  const b = await signUp();
+  const taskId = crypto.randomUUID();
+  const t0 = Date.now();
+  await call('POST', '/sync', {
+    token: a.token,
+    body: { cursors: {}, changes: { tasks: [{ id: taskId, listId: 'inbox', title: 'Summarise the quote', notes: '<p>Mine</p>', clientMtime: t0 }] } },
+  });
+
+  // A helper home with a fake AI tool (echoes the prompt in capitals) and a slow one.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clearly-helper-'));
+  const echo = "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log('ANSWER: '+s.toUpperCase()))";
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+    tools: {
+      echo: { label: 'Echo AI', command: process.execPath, args: ['-e', echo] },
+      slow: { label: 'Slow AI', command: process.execPath, args: ['-e', 'setTimeout(()=>{},60000)'] },
+    },
+  }));
+  const helperPath = new URL('../../helper/clearly-helper.mjs', import.meta.url).pathname;
+  const root = base.replace(/\/api$/, '');
+  const helper = (...args) =>
+    spawn(process.execPath, [helperPath, ...args], { env: { ...process.env, CLEARLY_HELPER_HOME: home } });
+  const finished = (p) => new Promise((r) => p.on('exit', (code) => r(code)));
+  const until = async (fn, ms = 10000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const v = await fn();
+      if (v) return v;
+      if (Date.now() > end) throw new Error('timed out');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+
+  // Pairing: a code from A's account, single use.
+  const code = (await call('POST', '/computers/pair-code', { token: a.token })).data.code;
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await call('POST', '/computers/helper/pair', { body: { code: 'ZZZZ-ZZZZ', name: 'x' } })).status, 400);
+  assert.equal(await finished(helper('pair', code.toLowerCase(), '--server', root, '--name', 'Test PC')), 0);
+  assert.equal((await call('POST', '/computers/helper/pair', { body: { code, name: 'again' } })).status, 400, 'codes are single-use');
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+  assert.match(cfg.token, /^clc_/);
+
+  const mine = (await call('GET', '/computers', { token: a.token })).data.computers;
+  assert.equal(mine.length, 1);
+  assert.deepEqual(mine[0].tools.map((t) => t.name), ['echo', 'slow']);
+  assert.equal((await call('GET', '/computers', { token: b.token })).data.computers.length, 0, 'B cannot see A\'s computer');
+  const pc = mine[0].id;
+
+  // Only A may send work, only to tools the PC lists, only on A's tasks.
+  const send = (token, body) => call('POST', '/computers/runs', { token, body: { computerId: pc, taskId, tool: 'echo', prompt: 'hi', ...body } });
+  assert.equal((await send(b.token, {})).status, 404, 'another account cannot use this computer');
+  assert.equal((await send(a.token, { tool: 'rm' })).status, 400, 'only tools set up on the PC');
+  assert.equal((await send(a.token, { taskId: crypto.randomUUID() })).status, 404);
+  // The computer's token is not an account session.
+  assert.equal((await call('GET', '/computers', { token: cfg.token })).status, 401);
+  assert.equal((await call('POST', '/sync', { token: cfg.token, body: {} })).status, 401);
+
+  const running = helper('run');
+  let helperLog = '';
+  running.stdout.on('data', (d) => (helperLog += d));
+  const exited = finished(running);
+  try {
+    await until(async () => (await call('GET', '/computers', { token: a.token })).data.computers[0].online);
+    const runOf = async (id) => (await call('GET', `/computers/runs?taskId=${taskId}`, { token: a.token })).data.runs.find((r) => r.id === id);
+
+    const r1 = (await send(a.token, { prompt: 'hello <b>there</b>' })).data.run;
+    assert.equal(r1.status, 'queued');
+    const done = await until(async () => {
+      const r = await runOf(r1.id);
+      return r.status === 'done' && r;
+    });
+    assert.equal(done.output, 'ANSWER: HELLO <B>THERE</B>');
+    assert.equal(done.computerName, 'Test PC');
+    assert.equal((await call('GET', `/computers/runs?taskId=${taskId}`, { token: b.token })).data.runs.length, 0);
+    // The answer was added to the task's notes, escaped, on every device.
+    const pulled = (await call('POST', '/sync', { token: a.token, body: { cursors: {} } })).data.changes.tasks.find((t) => t.id === taskId);
+    assert.match(pulled.notes, /^<p>Mine<\/p><h3>Answer from Test PC · echo<\/h3>/);
+    assert.match(pulled.notes, /<p>ANSWER: HELLO &lt;B&gt;THERE&lt;\/B&gt;<\/p>$/);
+
+    // Cancel a run while it is working; the helper stops it and takes the next one.
+    const r2 = (await send(a.token, { tool: 'slow' })).data.run;
+    await until(async () => (await runOf(r2.id)).status === 'running');
+    assert.equal((await call('POST', `/computers/runs/${r2.id}/cancel`, { token: b.token })).status, 404);
+    await call('POST', `/computers/runs/${r2.id}/cancel`, { token: a.token });
+    const r3 = (await send(a.token, { prompt: 'next' })).data.run;
+    await until(async () => (await runOf(r3.id)).status === 'done');
+    assert.equal((await runOf(r2.id)).status, 'cancelled');
+    assert.equal((await runOf(r3.id)).output, 'ANSWER: NEXT');
+
+    // Unpair from Clearly: queued work is cancelled and the helper is locked out.
+    const r4 = (await send(a.token, { tool: 'slow' })).data.run;
+    await until(async () => (await runOf(r4.id)).status === 'running');
+    assert.equal((await call('DELETE', `/computers/${pc}`, { token: b.token })).status, 404);
+    assert.equal((await call('DELETE', `/computers/${pc}`, { token: a.token })).status, 200);
+    assert.equal((await runOf(r4.id)).status, 'cancelled');
+    assert.equal(await Promise.race([exited, new Promise((r) => setTimeout(() => r('still running'), 10000))]), 2, helperLog);
+    assert.equal((await call('POST', '/computers/helper/claim', { token: cfg.token, body: {} })).status, 401);
+    assert.equal((await call('GET', '/computers', { token: a.token })).data.computers.length, 0);
+  } finally {
+    running.kill();
+  }
+});

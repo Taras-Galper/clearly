@@ -239,7 +239,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .modal { background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); width: min(460px, 100%); max-height: 90vh; overflow-y: auto; padding: 6px 22px 22px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 4px; }
 .modal-head h2 { margin: 0; font-size: 19px; }
-.form { display: grid; gap: 12px; padding: 10px 0; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px 0; }
 .form + .form { border-top: 1px solid var(--line); }
 .form label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .form input, .form select { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 9px 10px; font-weight: 400; color: var(--text); }
@@ -260,6 +260,42 @@ input, select, textarea { font: inherit; color: inherit; }
 .email-task p { font-size: 13px; line-height: 1.5; }
 .copy-row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .copy-row code { flex: 1; min-width: 0; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+
+/* ---------- AI on your computers ---------- */
+.computers { border-top: 1px solid var(--line); padding-top: 6px; }
+.pc-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.pc-list li { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.pc-info { flex: 1; min-width: 0; display: grid; }
+.pc-info .muted-text { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--line); box-shadow: 0 0 0 3px transparent; }
+.pc-dot.on { background: #2fb36b; box-shadow: 0 0 0 3px rgba(47, 179, 107, 0.18); }
+.pair-steps ol { margin: 6px 0 8px; padding-left: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; line-height: 1.5; }
+.pair-steps a { color: var(--accent); font-weight: 600; }
+.pair-steps code, .pc-paired code { font-size: 12px; background: var(--bg); border-radius: 5px; padding: 1px 5px; }
+.pair-code { font-family: ui-monospace, monospace; letter-spacing: 0.06em; color: var(--text); }
+.pc-paired { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--accent); font-weight: 600; font-size: 13px; margin: 6px 0; }
+.ask-form { display: grid; gap: 8px; }
+.ask-pickers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.ask-form select, .ask-form textarea { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 10px; color: var(--text); font: inherit; font-size: 14px; }
+.ask-form textarea { resize: vertical; min-height: 70px; }
+.ask-form textarea:focus, .ask-form select:focus { border-color: var(--accent); outline: none; }
+.ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ask-include { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.ask-foot .primary { padding: 8px 16px; }
+.runs { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.run { border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; display: grid; gap: 5px; animation: rise-in 0.3s var(--ease); }
+.run-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.run-meta { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-status { font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.run-status.running { background: var(--accent-soft); color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.run-status.done { background: rgba(47, 179, 107, 0.14); color: #1f8a50; }
+.run-status.failed { background: rgba(194, 69, 61, 0.12); color: var(--danger); }
+.run-prompt { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.run-output { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; margin-top: 6px; max-height: 320px; overflow-y: auto; background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+.run .error { margin: 0; font-size: 12px; }
+@keyframes pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .run-status.running, .run { animation: none; } }
 
 .scrim { display: none; }
 

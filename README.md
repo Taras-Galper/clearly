@@ -57,7 +57,15 @@ npm run build && npm start                          # then, with Playwright inst
 node web/e2e/two-devices.mjs                        # two devices end to end
 node web/e2e/board.mjs                              # board: columns, drag and drop, sync
 SHARE_SQL_CMD="mysql clearly_test -e" node web/e2e/two-people.mjs  # two people sharing a list
+FIXTURES=/path/to/samples node web/e2e/previews.mjs  # file previews (folder with plumber-quote.pdf, kitchen-plan.dxf, specs.docx)
+node web/e2e/computers.mjs                          # AI on your computers: pair, send, answer, unpair
 ```
+
+## AI on your computers
+
+Clearly can send a task to the AI tools on your own PCs and put the answer back
+on the task. On each PC, a small helper connects out to the server; see
+[`helper/README.md`](helper/README.md) for setup and what it may run.
 
 ## Deploying
 

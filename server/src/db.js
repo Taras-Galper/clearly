@@ -127,6 +127,44 @@ SCHEMA.push(
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 );
 
+// AI on your computers (computers.js): paired PCs, one-time pairing codes,
+// and the prompts sent to them with their answers.
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS computers (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    name VARCHAR(100) NOT NULL DEFAULT '',
+    platform VARCHAR(50) NOT NULL DEFAULT '',
+    tools VARCHAR(2000) NOT NULL DEFAULT '[]',
+    token_hash CHAR(64) NOT NULL,
+    created_at BIGINT NOT NULL,
+    last_seen_at BIGINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_computers_token (token_hash),
+    KEY ix_computers_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS pair_codes (
+    code_hash CHAR(64) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    expires_at BIGINT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS ai_runs (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    computer_id CHAR(36) NOT NULL,
+    task_id CHAR(36) NOT NULL,
+    tool VARCHAR(40) NOT NULL,
+    prompt MEDIUMTEXT NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'queued',
+    output MEDIUMTEXT NULL,
+    error VARCHAR(1000) NULL,
+    created_at BIGINT NOT NULL,
+    started_at BIGINT NULL,
+    finished_at BIGINT NULL,
+    KEY ix_runs_computer (computer_id, status),
+    KEY ix_runs_task (user_id, task_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+);
+
 export const SYNCED_TABLES = ['lists', 'sections', 'tasks', 'attachments'];
 
 // Columns added after the first release: [table, column, definition].
