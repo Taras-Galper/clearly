@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { db, getMeta, setMeta, type Attachment } from './db';
+import { disablePush } from './push';
 
 /**
  * Background sync with the Clearly server.
@@ -110,7 +111,7 @@ function apiBase() {
   return state.serverUrl.replace(/\/+$/, '') + '/api';
 }
 
-async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('X-Clearly-Device', deviceId);
   if (state.session) headers.set('Authorization', `Bearer ${state.session.token}`);
@@ -158,6 +159,8 @@ export const register = (email: string, password: string, name: string) =>
 export async function signOut() {
   if (state.session) {
     await syncNow().catch(() => {});
+    // This device stops getting the account's notifications.
+    await disablePush().catch(() => {});
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
   }
   stopBackground();

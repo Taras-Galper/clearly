@@ -165,6 +165,32 @@ SCHEMA.push(
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 );
 
+// Push notifications (push.js): each device's subscription, and what was
+// already sent to it so nothing repeats.
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    session_hash CHAR(64) NOT NULL,
+    endpoint_hash CHAR(64) NOT NULL,
+    endpoint VARCHAR(1000) NOT NULL,
+    p256dh VARCHAR(100) NOT NULL,
+    auth VARCHAR(40) NOT NULL,
+    tz VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    created_at BIGINT NOT NULL,
+    failures INT NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_push_endpoint (endpoint_hash),
+    KEY ix_push_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS push_sent (
+    sub_id CHAR(36) NOT NULL,
+    sent_key VARCHAR(120) NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (sub_id, sent_key),
+    KEY ix_push_sent_created (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+);
+
 export const SYNCED_TABLES = ['lists', 'sections', 'tasks', 'attachments'];
 
 // Columns added after the first release: [table, column, definition].

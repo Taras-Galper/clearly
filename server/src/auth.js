@@ -10,7 +10,7 @@ const BCRYPT_ROUNDS = 12;
 // A hash to compare against when the email is unknown, so both cases take as long.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
 // Sessions not used for this long are signed out.
-const SESSION_IDLE_MS = Number(process.env.SESSION_IDLE_DAYS || 180) * 24 * 3600_000;
+export const SESSION_IDLE_MS = Number(process.env.SESSION_IDLE_DAYS || 180) * 24 * 3600_000;
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 export const newInboxCode = () => crypto.randomBytes(6).toString('hex'); // 12 chars

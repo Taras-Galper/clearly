@@ -50,6 +50,16 @@ What protects Clearly, from the review of 14 December 2026, and what is still op
 - Task details sent with a prompt are labelled as information, not
   instructions.
 
+**Notifications**
+- A device's subscription is tied to its sign-in. Signing out, or the sign-in
+  expiring, stops its notifications.
+- Subscriptions are accepted only at the real push services (Google, Mozilla,
+  Apple, Microsoft) over HTTPS, so the server can't be used to reach other
+  addresses.
+- Tapping a notification opens only pages of Clearly itself.
+- The VAPID private key lives only in the server's environment variables. See
+  [NOTIFICATIONS.md](NOTIFICATIONS.md).
+
 **Secrets**
 - None are in the repository or its history (scanned for API key, token, key
   file and password patterns). `server/.env.example` holds placeholders only.

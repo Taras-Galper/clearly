@@ -59,6 +59,7 @@ node web/e2e/board.mjs                              # board: columns, drag and d
 SHARE_SQL_CMD="mysql clearly_test -e" node web/e2e/two-people.mjs  # two people sharing a list
 FIXTURES=/path/to/samples node web/e2e/previews.mjs  # file previews (folder with plumber-quote.pdf, kitchen-plan.dxf, specs.docx)
 node web/e2e/computers.mjs                          # AI on your computers: pair, send, answer, unpair
+node web/e2e/notifications.mjs                      # notifications (server started with VAPID_* keys)
 ```
 
 ## AI on your computers
@@ -66,6 +67,12 @@ node web/e2e/computers.mjs                          # AI on your computers: pair
 Clearly can send a task to the AI tools on your own PCs and put the answer back
 on the task. On each PC, a small helper connects out to the server; see
 [`helper/README.md`](helper/README.md) for setup and what it may run.
+
+## Notifications
+
+Reminders for tasks coming due, on Android, iPhone (added to the Home Screen)
+and computers. Switched on per device in Settings. The server needs its own
+keys and a cron job; see [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md).
 
 ## Security
 

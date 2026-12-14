@@ -15,6 +15,7 @@ import {
 } from '../sync';
 import { Icon } from './Icon';
 import { ComputersSettings } from './Computers';
+import { NotificationsSetting } from './Notifications';
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 let deferredInstall: InstallPrompt | null = null;
@@ -158,6 +159,8 @@ function SignedIn() {
           Sync now
         </button>
       </div>
+
+      <NotificationsSetting />
 
       <section className="email-task">
         <h3>

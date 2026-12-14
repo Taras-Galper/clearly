@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'badge-96.png'],
       manifest: {
         name: 'Clearly',
         short_name: 'Clearly',
@@ -19,6 +19,9 @@ export default defineConfig({
         icons: [
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
           { src: 'icon-maskable.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
@@ -28,6 +31,8 @@ export default defineConfig({
         navigateFallback: '/index.html',
         // API calls always go to the network; the app's own data lives in IndexedDB.
         navigateFallbackDenylist: [/^\/api\//],
+        // Shows push notifications and opens the task when one is tapped.
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

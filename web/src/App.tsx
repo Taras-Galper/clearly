@@ -41,7 +41,17 @@ export function App() {
   const lists = useLiveQuery(() => db.lists.filter((l) => !l.deleted).sortBy('position'), []) ?? [];
   const allTasks = useLiveQuery(() => db.tasks.toArray(), []) ?? [];
   const [view, setView] = useState<ViewId>(() => (localStorage.getItem('clearly.view') as ViewId) || 'inbox');
-  const [selected, setSelected] = useState<string | null>(null);
+  // A tapped notification opens its task: ?task=ID on a fresh start, or a
+  // message from the service worker when Clearly is already open.
+  const [selected, setSelected] = useState<string | null>(() => new URLSearchParams(location.search).get('task'));
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('task')) history.replaceState(null, '', location.pathname);
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'clearly:open-task' && typeof e.data.taskId === 'string') setSelected(e.data.taskId);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, []);
   const [query, setQuery] = useState('');
   const [accountOpen, setAccountOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);

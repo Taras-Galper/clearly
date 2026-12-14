@@ -58,6 +58,11 @@ the Hostinger plan (Node.js + MySQL).
      empty states, a small confetti burst when a task is completed, smooth
      transitions between views, and loading shimmers in place of blank
      boxes. Motion still turns off when the system asks for reduced motion.
+   - **Push notifications** (Web Push): a reminder when a timed task comes due,
+     and a morning summary of tasks due today, on Android, on iPhone when added
+     to the Home Screen, and on computers. One switch per device in Settings.
+     Needs HTTPS, the server's own keys and a cron job; see
+     [NOTIFICATIONS.md](NOTIFICATIONS.md).
    - **AI on your computers**, built at the user's request: Clearly can hand
      a task to the AI tools running on your own PCs at home and at work, and
      the answer comes back onto the task.
@@ -159,7 +164,8 @@ the Hostinger plan (Node.js + MySQL).
 13. **Windows app** (Tauri): tray icon, global quick-add hotkey, notifications.
     The computers helper moves into the Windows app here, so it runs from the
     tray without a terminal.
-14. **Phone apps** (Capacitor, Android and iOS) with push reminders.
+14. **Phone apps** (Capacitor, Android and iOS), reusing the push reminders
+    the web app already has.
 15. **Google Calendar, two-way**: it sits with reminders and notifications,
     and even with light calendar use it keeps everything in one place.
     - Connect a Google account in Settings (OAuth, calendar access only).

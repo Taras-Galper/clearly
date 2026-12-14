@@ -9,6 +9,7 @@ import { syncRouter } from './sync.js';
 import { filesRouter } from './files.js';
 import { liveRouter } from './live.js';
 import { computersRouter } from './computers.js';
+import { pushRouter } from './push.js';
 
 const CSP = [
   "default-src 'self'",
@@ -70,6 +71,7 @@ export function createApp() {
   app.use('/api/attachments', filesRouter);
   app.use('/api/live', liveRouter);
   app.use('/api/computers', computersRouter);
+  app.use('/api/push', pushRouter);
   // The helper program for PCs, downloaded from Settings → Computers.
   app.get('/api/helper/clearly-helper.mjs', (_req, res) => {
     res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Disposition': 'attachment; filename="clearly-helper.mjs"', 'Cache-Control': 'no-cache' });

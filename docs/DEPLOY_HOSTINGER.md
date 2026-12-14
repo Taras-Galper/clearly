@@ -52,6 +52,10 @@ Set these on the Node.js website. Never commit them to the repository.
 For email to task, also set the `MAIL_*` and `IMAP_*` variables in
 [EMAIL_TO_TASK.md](EMAIL_TO_TASK.md).
 
+For push notifications, set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and
+`VAPID_SUBJECT`, and add a cron job that calls `/api/push/tick` every minute.
+See [NOTIFICATIONS.md](NOTIFICATIONS.md).
+
 ## 4. Check it
 
 - `https://<address>/api/health` should answer `{"ok":true,...}`.
