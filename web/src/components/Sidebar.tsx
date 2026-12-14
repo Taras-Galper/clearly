@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { INBOX, type List, type Task } from '../db';
-import { createList, isOpen, type ViewId } from '../model';
+import { createList, isOpen, listColor, type ViewId } from '../model';
 import { today } from '../dates';
 import { useSync } from '../sync';
 import { Icon } from './Icon';
@@ -99,7 +99,7 @@ export function Sidebar(props: {
               className={`nav-item ${view === `list:${l.id}` ? 'active' : ''}`}
               onClick={() => onSelect(`list:${l.id}`)}
             >
-              <span className="dot" style={l.color ? { background: l.color } : undefined} />
+              <span className="dot" style={{ background: listColor(l) }} />
               <span className="nav-title" dir="auto">{l.title}</span>
               {(c.lists.get(l.id) ?? 0) > 0 && <span className="count">{c.lists.get(l.id)}</span>}
             </button>

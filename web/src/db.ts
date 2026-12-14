@@ -50,6 +50,17 @@ export interface Attachment extends Synced {
   mime: string;
   size: number;
   uploaded?: boolean; // set by the server once the bytes are stored
+  hasThumb?: boolean; // set by the server once a preview image is stored
+}
+
+/**
+ * A small preview image of an attachment, kept on this device. `blob` is null
+ * when no preview can be made (an unknown file type, or a file that failed).
+ */
+export interface Thumb {
+  id: string; // attachment id
+  blob: Blob | null;
+  pendingUpload: 0 | 1;
 }
 
 /** File bytes kept on this device: pending uploads and downloaded copies. */
@@ -72,6 +83,7 @@ export class ClearlyDB extends Dexie {
   tasks!: EntityTable<Task, 'id'>;
   attachments!: EntityTable<Attachment, 'id'>;
   files!: EntityTable<FileBlob, 'id'>;
+  thumbs!: EntityTable<Thumb, 'id'>;
   meta!: EntityTable<Meta, 'key'>;
 
   constructor(name = 'clearly') {
@@ -90,6 +102,7 @@ export class ClearlyDB extends Dexie {
       tasks: 'id, listId, parentId, dirty, dueDate, spaceId',
       attachments: 'id, taskId, dirty, spaceId',
     });
+    this.version(4).stores({ thumbs: 'id, pendingUpload' });
   }
 }
 

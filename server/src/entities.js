@@ -79,11 +79,11 @@ export const ENTITIES = {
       mime: ['mime', z.string().max(150)],
       size: ['size', z.number().int().nonnegative()],
     },
-    serverFields: { uploaded: 'uploaded' },
+    serverFields: { uploaded: 'uploaded', hasThumb: 'has_thumb' },
   },
 };
 
-const BOOL_COLS = new Set(['done', 'starred', 'deleted', 'uploaded']);
+const BOOL_COLS = new Set(['done', 'starred', 'deleted', 'uploaded', 'has_thumb']);
 
 /** Database row → API object. */
 export function rowToApi(kind, row) {

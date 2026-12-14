@@ -133,6 +133,8 @@ export const SYNCED_TABLES = ['lists', 'sections', 'tasks', 'attachments'];
 const ADDED_COLUMNS = [
   ['lists', 'view', "VARCHAR(10) NOT NULL DEFAULT 'list'"],
   ['tasks', 'section_id', 'CHAR(36) NULL'],
+  // A small preview image (made by the uploading device) is stored next to the file.
+  ['attachments', 'has_thumb', 'TINYINT(1) NOT NULL DEFAULT 0'],
   // user_id on synced rows means "created by"; space_id says who can see it.
   ...SYNCED_TABLES.flatMap((t) => [
     [t, 'space_id', 'CHAR(36) NULL'],

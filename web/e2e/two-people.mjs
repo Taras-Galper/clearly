@@ -71,7 +71,7 @@ await a.fill('#quick-add', 'Dana private note');
 await a.press('#quick-add', 'Enter');
 await b.waitForTimeout(2500);
 await b.fill('#search', 'Dana private');
-await b.waitForSelector('text=Nothing matches that search.');
+await b.waitForSelector('.empty-search h2:text-is("Nothing found")');
 step("a personal task is not visible to the other person");
 
 // The shared task was stored in the shared space, with its author.

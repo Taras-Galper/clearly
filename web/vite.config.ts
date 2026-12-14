@@ -22,6 +22,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // The PDF reader's worker is a .mjs file over the default 2 MB limit; keep it for offline previews.
+        globPatterns: ['**/*.{js,mjs,css,html,svg,webmanifest}'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
         // API calls always go to the network; the app's own data lives in IndexedDB.
         navigateFallbackDenylist: [/^\/api\//],

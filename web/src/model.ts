@@ -28,6 +28,17 @@ function stamp<T extends object>(patch: T) {
 
 // ---------- lists ----------
 
+/** List colours: picked in turn for new lists, and changeable from the list menu. */
+export const LIST_COLORS = ['#0f9b8e', '#3b82f6', '#8b5cf6', '#e0568b', '#f0803c', '#d4a72c', '#3fa34d', '#64748b'];
+
+/** A list's colour; older lists without one get a stable colour from their id. */
+export function listColor(list: Pick<List, 'id' | 'color'>): string {
+  if (list.color) return list.color;
+  let h = 0;
+  for (const ch of list.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return LIST_COLORS[h % LIST_COLORS.length];
+}
+
 export async function createList(title: string): Promise<List> {
   const lists = await db.lists.toArray();
   const t = now();
@@ -35,7 +46,7 @@ export async function createList(title: string): Promise<List> {
     id: uuid(),
     spaceId: await spaceFor(),
     title: title.trim() || 'Untitled list',
-    color: '',
+    color: LIST_COLORS[lists.filter((l) => !l.deleted).length % LIST_COLORS.length],
     position: Math.max(0, ...lists.map((l) => l.position)) + 1,
     view: 'list',
     createdAt: t,
@@ -55,7 +66,7 @@ export async function updateList(id: string, patch: Partial<Pick<List, 'title' |
 
 /** Delete a list and everything in it. */
 export async function deleteList(id: string) {
-  await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files], async () => {
+  await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files, db.thumbs], async () => {
     await db.lists.update(id, stamp({ deleted: true }));
     for (const s of await db.sections.where('listId').equals(id).toArray()) {
       await db.sections.update(s.id, stamp({ deleted: true }));
@@ -217,11 +228,12 @@ async function deleteTaskRows(id: string) {
   for (const a of await db.attachments.where('taskId').equals(id).toArray()) {
     await db.attachments.update(a.id, stamp({ deleted: true }));
     await db.files.delete(a.id);
+    await db.thumbs.delete(a.id);
   }
 }
 
 export async function deleteTask(id: string) {
-  await db.transaction('rw', db.tasks, db.attachments, db.files, () => deleteTaskRows(id));
+  await db.transaction('rw', [db.tasks, db.attachments, db.files, db.thumbs], () => deleteTaskRows(id));
   scheduleSync();
 }
 
@@ -284,9 +296,10 @@ export async function addAttachment(taskId: string, file: File) {
 }
 
 export async function deleteAttachment(id: string) {
-  await db.transaction('rw', db.attachments, db.files, async () => {
+  await db.transaction('rw', [db.attachments, db.files, db.thumbs], async () => {
     await db.attachments.update(id, stamp({ deleted: true }));
     await db.files.delete(id);
+    await db.thumbs.delete(id);
   });
   scheduleSync();
 }

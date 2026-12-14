@@ -1,12 +1,15 @@
-import type { List, Task } from '../db';
+import type { Attachment, List, Task } from '../db';
 import { INBOX } from '../db';
 import { formatDue, today } from '../dates';
-import { restoreFromArchive, setDone, updateTask } from '../model';
+import { listColor, restoreFromArchive, setDone, updateTask } from '../model';
+import { celebrate } from '../celebrate';
 import { Icon } from './Icon';
+import { ThumbStrip, showFiles } from './Preview';
 
 export interface RowExtras {
   subtasks: { done: number; total: number };
   attachments: number;
+  files: Attachment[]; // previewable first
 }
 
 export function TaskRow(props: {
@@ -21,7 +24,9 @@ export function TaskRow(props: {
   const { task, lists, showList, archived, extras, selected, onSelect } = props;
   const t = today();
   const overdue = !task.done && task.dueDate && task.dueDate < t;
-  const listName = task.listId === INBOX ? 'Inbox' : lists.find((l) => l.id === task.listId)?.title;
+  const list = lists.find((l) => l.id === task.listId);
+  const listName = task.listId === INBOX ? 'Inbox' : list?.title;
+  const color = list ? listColor(list) : undefined;
   const hasNotes = task.notes && task.notes.replace(/<[^>]+>/g, '').trim().length > 0;
 
   return (
@@ -31,7 +36,11 @@ export function TaskRow(props: {
         role="checkbox"
         aria-checked={task.done}
         aria-label={task.done ? 'Mark as not done' : 'Mark as done'}
-        onClick={() => (archived ? restoreFromArchive(task.id) : setDone(task.id, !task.done))}
+        onClick={(e) => {
+          if (archived) return void restoreFromArchive(task.id);
+          if (!task.done) celebrate(e.currentTarget, color);
+          void setDone(task.id, !task.done);
+        }}
       >
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
           <path d="M6 12.5l4 4L18 8" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -40,7 +49,11 @@ export function TaskRow(props: {
       <button className="task-main" onClick={onSelect}>
         <span className="task-title" dir="auto">{task.title || <em>Untitled</em>}</span>
         <span className="task-meta">
-          {showList && listName && <span className="chip list-chip">{listName}</span>}
+          {showList && listName && (
+            <span className="chip list-chip" style={color ? ({ '--chip': color } as React.CSSProperties) : undefined}>
+              {listName}
+            </span>
+          )}
           {task.dueDate && (
             <span className={`chip due ${overdue ? 'overdue' : task.dueDate === t ? 'today' : ''}`}>
               <Icon name="calendar" size={12} />
@@ -52,7 +65,7 @@ export function TaskRow(props: {
               {extras.subtasks.done}/{extras.subtasks.total}
             </span>
           )}
-          {extras.attachments > 0 && (
+          {extras.attachments > 4 && (
             <span className="chip">
               <Icon name="clip" size={12} />
               {extras.attachments}
@@ -69,6 +82,9 @@ export function TaskRow(props: {
           )}
         </span>
       </button>
+      {extras.files.length > 0 && (
+        <ThumbStrip files={extras.files} onOpen={(i) => showFiles(extras.files, i)} />
+      )}
       {!archived && (
         <button
           className={`star ${task.starred ? 'on' : ''}`}

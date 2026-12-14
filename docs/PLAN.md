@@ -44,6 +44,20 @@ the Hostinger plan (Node.js + MySQL).
    - **Look and motion**: a modern, calm interface with subtle animations (cards
      lift on hover, the check pops, panels slide and fade), turned off when the
      system asks for reduced motion.
+   - **File previews**, built because the workflow is mostly images: task rows
+     show a strip of thumbnails, board cards show the first file as a large
+     cover with up to three more, and task details show each file's preview.
+     Images, PDFs (first page), DXF drawings and videos get a real preview;
+     other files get a tile coloured by type. Tapping any preview opens a
+     full-screen viewer with arrows between files. Each thumbnail is made
+     once on the device that has the file, then synced, so other devices
+     download only the small thumbnail, not the whole file.
+   - **Visual polish pass**: a colour for each list (in the sidebar, the
+     header and the quick-add bar, changeable from the list menu), a
+     greeting and date on Today, task counts under each title, illustrated
+     empty states, a small confetti burst when a task is completed, smooth
+     transitions between views, and loading shimmers in place of blank
+     boxes. Motion still turns off when the system asks for reduced motion.
 
 ## Phase 2 — knowledge and connections
 
@@ -107,17 +121,15 @@ the Hostinger plan (Node.js + MySQL).
       failed deliveries are retried for a while and shown in Settings.
     - The web clipper (item 9) and the chat bots (item 12) use this same API.
       It also leaves room for Zapier, Make or IFTTT connectors later.
-12. **Text yourself a task** from Telegram and WhatsApp:
-    - A Clearly bot on each. You link your account once with a one-time code
-      from Settings. After that, any message you send it becomes a task in
-      your Inbox, with the same quick-add parsing as the app (dates, `#list`,
-      `!` for starred). Photos, voice notes and files sent with the message
-      become attachments.
+12. **Text yourself a task** from Telegram:
+    - A Clearly bot on Telegram. You link your account once with a one-time
+      code from Settings. After that, any message you send it becomes a task
+      in your Inbox, with the same quick-add parsing as the app (dates,
+      `#list`, `!` for starred). Photos, voice notes and files sent with the
+      message become attachments.
     - The bot can also answer simple commands, such as "today" for what's
       due.
-    - Telegram's bot API is free. WhatsApp needs a Meta WhatsApp Business
-      account and number, and Meta charges for some conversations. So
-      Telegram comes first, and WhatsApp follows once that account is set up.
+    - Telegram's bot API is free.
     - Bot tokens are server environment variables, like the other keys.
 
 ## Phase 3 — native apps
@@ -139,15 +151,16 @@ the Hostinger plan (Node.js + MySQL).
 
 ## Phase 4 — depth
 
-16. **Previews and capture**: PDF, image and DXF previews inside tasks; photo to
-    task; reusable templates.
+16. **Capture**: photo to task (snap a photo and it becomes a task with the
+    photo attached) and reusable templates. File previews were moved up and
+    built in phase 1.
 17. **Collaboration and language**: shared lists with comments; proper Hebrew
     right-to-left support.
 18. **Attach from Google Drive and Dropbox**: pick files with each service's
     own file picker, and either link them (always the latest version, opened
     in Drive or Dropbox) or copy them into Clearly (works offline and is
     found by search). Connected in Settings with each service's OAuth. Uses
-    the previews from item 16.
+    the file previews from phase 1.
 
 ## Open items
 
@@ -160,7 +173,6 @@ the Hostinger plan (Node.js + MySQL).
   email to be activated for taftaras.com in hPanel. See `docs/EMAIL_TO_TASK.md`.
 - Integrations, when their phase starts:
   - Telegram: a bot created with BotFather.
-  - WhatsApp: a Meta WhatsApp Business account and phone number.
   - Google Calendar and Drive: a Google Cloud project with an OAuth client.
   - Dropbox: a Dropbox app.
   Each one's keys go in Hostinger environment variables, never in chat.

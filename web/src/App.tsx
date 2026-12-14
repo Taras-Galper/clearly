@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { smoothly } from './celebrate';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, INBOX, type List, type Task } from './db';
 import { tasksForView, type ViewId } from './model';
 import { Sidebar } from './components/Sidebar';
 import { TaskListView } from './components/TaskListView';
 import { TaskDetail } from './components/TaskDetail';
+import { Viewer } from './components/Preview';
 import { AccountPanel } from './components/AccountPanel';
 
 export interface ViewInfo {
@@ -104,9 +107,14 @@ export function App() {
   }, [accountOpen, selected, query]);
 
   const choose = (v: ViewId) => {
-    setView(v);
-    setQuery('');
-    setNavOpen(false);
+    const go = () =>
+      flushSync(() => {
+        setView(v);
+        setQuery('');
+        setNavOpen(false);
+      });
+    if (v === view) go();
+    else smoothly(go);
   };
 
   return (
@@ -144,6 +152,7 @@ export function App() {
         />
       )}
       {accountOpen && <AccountPanel onClose={() => setAccountOpen(false)} />}
+      <Viewer />
     </div>
   );
 }

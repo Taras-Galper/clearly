@@ -12,7 +12,9 @@ import {
   updateTask,
 } from '../model';
 import { parseQuickAdd } from '../quickadd';
-import { attachmentBlob } from '../sync';
+import { orderForPreview } from '../previews';
+import { CardCover, showFiles } from './Preview';
+import { celebrate } from '../celebrate';
 import { formatDue, today } from '../dates';
 import { Icon } from './Icon';
 
@@ -33,14 +35,14 @@ export function BoardView(props: {
   onSelect: (id: string) => void;
 }) {
   const { list, tasks, allTasks, selected, onSelect } = props;
-  const sections =
-    useLiveQuery(
-      async () =>
-        (await db.sections.where('listId').equals(list.id).toArray())
-          .filter((s) => !s.deleted)
-          .sort((a, b) => a.position - b.position),
-      [list.id],
-    ) ?? [];
+  const loaded = useLiveQuery(
+    async () =>
+      (await db.sections.where('listId').equals(list.id).toArray())
+        .filter((s) => !s.deleted)
+        .sort((a, b) => a.position - b.position),
+    [list.id],
+  );
+  const sections = loaded ?? [];
   const attachments = useLiveQuery(() => db.attachments.filter((a) => !a.deleted).toArray(), []) ?? [];
 
   const info = useMemo(() => {
@@ -56,6 +58,7 @@ export function BoardView(props: {
       if (t.done) e.subtasks.done++;
     }
     for (const a of attachments) get(a.taskId).files.push(a);
+    for (const e of m.values()) e.files = orderForPreview(e.files);
     return m;
   }, [allTasks, attachments]);
 
@@ -104,6 +107,10 @@ export function BoardView(props: {
     });
     return i < 0 ? cols.length : i;
   };
+
+  // Draw nothing until the columns are read: on phones the board snaps to a
+  // column, and an "Add column"-only first frame would keep it snapped there.
+  if (!loaded) return <div className="board" />;
 
   return (
     <div
@@ -323,8 +330,7 @@ function Card(props: {
 }) {
   const { task, info, selected, dragging } = props;
   const t = today();
-  const cover = info?.files.find((f) => f.mime.startsWith('image/'));
-  const coverUrl = useBlobUrl(cover);
+  const files = info?.files ?? [];
   const hasNotes = task.notes && task.notes.replace(/<[^>]+>/g, '').trim().length > 0;
   const due = task.dueDate
     ? task.done
@@ -338,7 +344,6 @@ function Card(props: {
             : ''
     : '';
   const sub = info?.subtasks;
-  const files = info?.files.length ?? 0;
 
   return (
     <li
@@ -347,14 +352,17 @@ function Card(props: {
       onDragStart={props.onDragStart}
       onDragEnd={props.onDragEnd}
     >
-      {coverUrl && <img className="card-cover" src={coverUrl} alt="" draggable={false} />}
+      <CardCover files={files} onOpen={(i) => showFiles(files, i)} />
       <div className="card-body">
         <button
           className="card-check"
           role="checkbox"
           aria-checked={task.done}
           aria-label={task.done ? 'Mark as not done' : 'Mark as done'}
-          onClick={() => setDone(task.id, !task.done)}
+          onClick={(e) => {
+            if (!task.done) celebrate(e.currentTarget);
+            void setDone(task.id, !task.done);
+          }}
         >
           <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true">
             <path d="M6 12.5l4 4L18 8" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
@@ -372,7 +380,7 @@ function Card(props: {
           <Icon name="star" size={15} filled={task.starred} />
         </button>
       </div>
-      {(task.dueDate || hasNotes || files > 0 || (sub && sub.total > 0) || task.source === 'email') && (
+      {(task.dueDate || hasNotes || files.length > 1 || (sub && sub.total > 0) || task.source === 'email') && (
         <div className="card-badges" onClick={props.onSelect}>
           {task.dueDate && (
             <span className={`badge due ${due}`}>
@@ -386,10 +394,10 @@ function Card(props: {
               {sub.done}/{sub.total}
             </span>
           )}
-          {files > 0 && (
+          {files.length > 1 && (
             <span className="badge">
               <Icon name="clip" size={12} />
-              {files}
+              {files.length}
             </span>
           )}
           {hasNotes && (
@@ -425,31 +433,6 @@ const NotesIcon = () => (
     <path d="M5 7h14M5 12h14M5 17h9" strokeLinecap="round" />
   </svg>
 );
-
-/** Object URL for an attachment's bytes (local copy or downloaded once). */
-function useBlobUrl(att?: Attachment) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!att) {
-      setUrl(null);
-      return;
-    }
-    let made: string | null = null;
-    let alive = true;
-    attachmentBlob(att)
-      .then((b) => {
-        if (!alive) return;
-        made = URL.createObjectURL(b);
-        setUrl(made);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [att?.id, att?.uploaded]); // eslint-disable-line react-hooks/exhaustive-deps
-  return url;
-}
 
 function AddCard(props: { listId: string; sectionId: string; lastPosition?: number; onDone: () => void }) {
   const [text, setText] = useState('');
@@ -531,7 +514,7 @@ function AddColumn({ listId }: { listId: string }) {
   );
 }
 
-function Menu({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+export function Menu({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();

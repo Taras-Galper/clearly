@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
+import { orderForPreview } from '../previews';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type List, type Task } from '../db';
 import type { ViewInfo } from '../App';
-import { archiveCompleted, createTask, deleteList, deleteTask, setListView, updateList } from '../model';
-import { BoardView } from './BoardView';
+import { archiveCompleted, createTask, deleteList, deleteTask, LIST_COLORS, listColor, setListView, updateList } from '../model';
+import { BoardView, Menu } from './BoardView';
 import { parseQuickAdd } from '../quickadd';
 import { formatDue, fromISODate, today } from '../dates';
 import { Icon } from './Icon';
 import { TaskRow, type RowExtras } from './TaskRow';
+
+const NO_EXTRAS: RowExtras = { subtasks: { done: 0, total: 0 }, attachments: 0, files: [] };
 
 export function TaskListView(props: {
   info: ViewInfo;
@@ -24,6 +27,7 @@ export function TaskListView(props: {
   const { info, lists, tasks, allTasks, query, onQuery, selected, onSelect, onMenu, onDeletedList } = props;
   const [showDone, setShowDone] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [menu, setMenu] = useState(false);
   const isList = info.id.startsWith('list:');
   const isArchive = info.id === 'archive' && !query;
   const searching = !!query.trim();
@@ -32,7 +36,7 @@ export function TaskListView(props: {
   const extras = useMemo(() => {
     const m = new Map<string, RowExtras>();
     const get = (id: string) => {
-      if (!m.has(id)) m.set(id, { subtasks: { done: 0, total: 0 }, attachments: 0 });
+      if (!m.has(id)) m.set(id, { subtasks: { done: 0, total: 0 }, attachments: 0, files: [] });
       return m.get(id)!;
     };
     for (const t of allTasks) {
@@ -41,7 +45,12 @@ export function TaskListView(props: {
       e.subtasks.total++;
       if (t.done) e.subtasks.done++;
     }
-    for (const a of attachments) get(a.taskId).attachments++;
+    for (const a of attachments) {
+      const e = get(a.taskId);
+      e.attachments++;
+      e.files.push(a);
+    }
+    for (const e of m.values()) e.files = orderForPreview(e.files);
     return { m };
   }, [allTasks, attachments]);
 
@@ -55,7 +64,7 @@ export function TaskListView(props: {
       lists={lists}
       showList={(!isList && info.id !== 'inbox') || searching}
       archived={archived || (searching && !!t.archivedAt)}
-      extras={extras.m.get(t.id) ?? { subtasks: { done: 0, total: 0 }, attachments: 0 }}
+      extras={extras.m.get(t.id) ?? NO_EXTRAS}
       selected={selected === t.id}
       onSelect={() => onSelect(t.id)}
     />
@@ -75,9 +84,32 @@ export function TaskListView(props: {
 
   const list = isList ? lists.find((l) => `list:${l.id}` === info.id) : undefined;
   const board = !!list && list.view === 'board' && !searching;
+  const accent = list ? listColor(list) : VIEW_COLORS[info.id];
+  const openCount = tasks.filter((t) => !t.done && !t.archivedAt).length;
+  const subtitle = searching
+    ? `${tasks.length} result${tasks.length === 1 ? '' : 's'}`
+    : info.id === 'today'
+      ? new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
+      : info.id === 'archive'
+        ? `${tasks.length} finished task${tasks.length === 1 ? '' : 's'}`
+        : openCount
+          ? `${openCount} to do`
+          : 'All clear';
+
+  const removeList = async () => {
+    if (!list) return;
+    const n = tasks.length;
+    if (confirm(`Delete "${list.title}"${n ? ` and its ${n} task${n > 1 ? 's' : ''}` : ''}?`)) {
+      await deleteList(list.id);
+      onDeletedList();
+    }
+  };
 
   return (
-    <main className={`main ${board ? 'is-board' : ''}`}>
+    <main
+      className={`main ${board ? 'is-board' : ''}`}
+      style={accent ? ({ '--list': accent } as React.CSSProperties) : undefined}
+    >
       <header className="main-head">
         <button className="icon-btn menu-btn" aria-label="Open lists" onClick={onMenu}>
           <Icon name="menu" />
@@ -98,9 +130,14 @@ export function TaskListView(props: {
             }}
           />
         ) : (
-          <h1 dir="auto" onDoubleClick={() => list && setRenaming(true)}>
-            {searching ? 'Search' : info.title}
-          </h1>
+          <div className="head-title">
+            {info.id === 'today' && !searching && <span className="eyebrow">{greeting()}</span>}
+            <h1 dir="auto" onDoubleClick={() => list && setRenaming(true)}>
+              {list && !searching && <span className="title-dot" aria-hidden="true" />}
+              <span className="ellipsis">{searching ? 'Search' : info.title}</span>
+            </h1>
+            <span className="subtitle" key={subtitle}>{subtitle}</span>
+          </div>
         )}
         {list && !searching && (
           <div className="seg view-switch" role="tablist" aria-label="Show as">
@@ -114,20 +151,36 @@ export function TaskListView(props: {
         )}
         {list && !searching && (
           <div className="head-actions">
-            <button className="icon-btn" title="Rename list" aria-label="Rename list" onClick={() => setRenaming(true)}>
-              <Icon name="more" />
-            </button>
+            <div className="menu-anchor">
+              <button className="icon-btn" title="List options" aria-label="List options" aria-haspopup="menu" onClick={() => setMenu(!menu)}>
+                <Icon name="more" />
+              </button>
+              {menu && (
+                <Menu onClose={() => setMenu(false)}>
+                  <button onClick={() => setRenaming(true)}>Rename</button>
+                  <div className="swatches" role="group" aria-label="List colour">
+                    {LIST_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        className={`swatch ${listColor(list) === c ? 'on' : ''}`}
+                        style={{ background: c }}
+                        aria-label={`Colour ${c}`}
+                        aria-pressed={listColor(list) === c}
+                        onClick={() => updateList(list.id, { color: c })}
+                      />
+                    ))}
+                  </div>
+                  <button className="danger" onClick={removeList}>
+                    Delete list
+                  </button>
+                </Menu>
+              )}
+            </div>
             <button
               className="icon-btn danger"
               title="Delete list"
               aria-label="Delete list"
-              onClick={async () => {
-                const n = tasks.length;
-                if (confirm(`Delete "${list.title}"${n ? ` and its ${n} task${n > 1 ? 's' : ''}` : ''}?`)) {
-                  await deleteList(list.id);
-                  onDeletedList();
-                }
-              }}
+              onClick={removeList}
             >
               <Icon name="trash" />
             </button>
@@ -207,19 +260,83 @@ export function TaskListView(props: {
   );
 }
 
+const VIEW_COLORS: Record<string, string> = {
+  inbox: '#0f9b8e',
+  today: '#f0803c',
+  upcoming: '#3b82f6',
+  starred: '#d4a72c',
+  archive: '#64748b',
+};
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+const EMPTY: Record<string, { title: string; text: string }> = {
+  search: { title: 'Nothing found', text: 'Try fewer words, or search the notes and steps too: they are included.' },
+  today: { title: 'Nothing due today', text: 'Enjoy it, or pull something forward from Upcoming.' },
+  upcoming: { title: 'A clear horizon', text: 'Nothing scheduled for the next 30 days.' },
+  starred: { title: 'No stars yet', text: 'Star a task to keep it close. Type ! when adding one.' },
+  archive: { title: 'The archive is empty', text: 'Finished tasks move here a day after you complete them.' },
+  inbox: { title: 'Inbox zero', text: 'Type a task above and press Enter. Try "Send photos to Dana tomorrow 9am".' },
+  list: { title: 'A fresh list', text: 'Add the first task above. Drop photos, PDFs and drawings on it in the task details.' },
+};
+
 function Empty({ view, searching }: { view: string; searching: boolean }) {
-  const text = searching
-    ? 'Nothing matches that search.'
-    : view === 'today'
-      ? 'Nothing due today. Enjoy it.'
-      : view === 'upcoming'
-        ? 'Nothing scheduled for the next 30 days.'
-        : view === 'starred'
-          ? 'Star a task to see it here.'
-          : view === 'archive'
-            ? 'Finished tasks move here a day after you complete them.'
-            : 'No tasks yet. Type one above and press Enter.';
-  return <p className="empty">{text}</p>;
+  const key = searching ? 'search' : view.startsWith('list:') ? 'list' : view;
+  const e = EMPTY[key] ?? EMPTY.list;
+  return (
+    <div className={`empty empty-${key}`}>
+      <EmptyArt kind={key} />
+      <h2>{e.title}</h2>
+      <p>{e.text}</p>
+    </div>
+  );
+}
+
+/** Small line illustrations for empty views, drawn in the view's colour. */
+function EmptyArt({ kind }: { kind: string }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <svg className="empty-art" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true">
+      <ellipse cx="60" cy="86" rx="38" ry="5" className="empty-shadow" />
+      {kind === 'today' ? (
+        <g {...common}>
+          <circle cx="60" cy="42" r="16" className="fill-soft" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+            <path key={a} d={`M${60 + 24 * Math.cos((a * Math.PI) / 180)} ${42 + 24 * Math.sin((a * Math.PI) / 180)}l${6 * Math.cos((a * Math.PI) / 180)} ${6 * Math.sin((a * Math.PI) / 180)}`} />
+          ))}
+        </g>
+      ) : kind === 'starred' ? (
+        <g {...common}>
+          <path className="fill-soft" d="M60 16l9 18 20 3-14.5 14 3.5 20L60 61.5 42 71l3.5-20L31 37l20-3z" />
+          <path d="M92 18l2 4M98 28h4M26 22l-3 3" />
+        </g>
+      ) : kind === 'search' ? (
+        <g {...common}>
+          <circle cx="54" cy="42" r="20" className="fill-soft" />
+          <path d="M69 57l16 16M47 36c2-3 5-4 8-4" />
+        </g>
+      ) : kind === 'archive' ? (
+        <g {...common}>
+          <rect x="30" y="24" width="60" height="14" rx="4" className="fill-soft" />
+          <path d="M35 38v32a4 4 0 0 0 4 4h42a4 4 0 0 0 4-4V38M52 50h16" />
+        </g>
+      ) : kind === 'upcoming' ? (
+        <g {...common}>
+          <rect x="30" y="22" width="60" height="54" rx="8" className="fill-soft" />
+          <path d="M30 38h60M45 16v12M75 16v12M44 52h8M58 52h8M72 52h4M44 63h8" />
+        </g>
+      ) : (
+        <g {...common}>
+          <rect x="34" y="18" width="52" height="60" rx="8" className="fill-soft" />
+          <path d="M45 36l4 4 8-8M62 36h14M45 52l4 4 8-8M62 52h14M46 68h30" />
+          <path d="M92 20l3 3M98 32h4M24 30l-3-2" />
+        </g>
+      )}
+    </svg>
+  );
 }
 
 function QuickAdd({ info, lists }: { info: ViewInfo; lists: List[] }) {

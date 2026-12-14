@@ -31,6 +31,19 @@ export async function storeFile(conn, nextRev, spaceId, attachmentId, srcPath, {
   ]);
 }
 
+/** The preview image of an attachment sits next to it: <attachment id>.thumb. */
+export function thumbPath(spaceId, attachmentId) {
+  return filePath(spaceId, attachmentId) + '.thumb';
+}
+
+const THUMB_TYPES = new Set(['image/webp', 'image/jpeg', 'image/png']);
+const MAX_THUMB_BYTES = 512 * 1024;
+
+const thumbUpload = multer({
+  dest: path.join(config.uploadDir, '.incoming'),
+  limits: { fileSize: MAX_THUMB_BYTES, files: 1 },
+});
+
 const upload = multer({
   dest: path.join(config.uploadDir, '.incoming'),
   limits: { fileSize: config.maxUploadBytes, files: 1 },
@@ -90,6 +103,62 @@ filesRouter.get('/:id/file', requireAuth, async (req, res) => {
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
     'Cache-Control': 'private, max-age=31536000, immutable',
+  });
+  res.sendFile(p);
+});
+
+/** Look up an attachment the user may see; returns { spaceId, role } or null. */
+async function access(id, userId) {
+  const [rows] = await pool.query('SELECT space_id FROM attachments WHERE id = ? AND deleted = 0', [id]);
+  const spaceId = rows[0]?.space_id;
+  const role = spaceId ? await roleIn(pool, spaceId, userId) : null;
+  return role ? { spaceId, role } : null;
+}
+
+/**
+ * PUT /api/attachments/:id/thumb — multipart field "thumb": a small WebP,
+ * JPEG or PNG preview made by the device that has the file.
+ */
+filesRouter.put('/:id/thumb', requireAuth, thumbUpload.single('thumb'), async (req, res) => {
+  const { id } = req.params;
+  const tmp = req.file?.path;
+  try {
+    if (!ID.test(id) || !req.file || !THUMB_TYPES.has(req.file.mimetype)) {
+      return res.status(400).json({ error: 'Send a WebP, JPEG or PNG preview' });
+    }
+    const a = await access(id, req.user.id);
+    if (!a) return res.status(404).json({ error: 'Attachment not found; sync first' });
+    if (!canWrite(a.role)) return res.status(403).json({ error: 'You can only view this list' });
+    const dest = thumbPath(a.spaceId, id);
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    await fsp.copyFile(tmp, dest);
+    await withSpaceLock(a.spaceId, async (conn, nextRev) => {
+      await conn.query('UPDATE attachments SET has_thumb = 1, rev = ? WHERE id = ?', [nextRev(), id]);
+    });
+    notifySpace(a.spaceId);
+    res.json({ ok: true });
+  } finally {
+    if (tmp) await fsp.unlink(tmp).catch(() => {});
+  }
+});
+
+/** GET /api/attachments/:id/thumb — the preview image, for any member. */
+filesRouter.get('/:id/thumb', requireAuth, async (req, res) => {
+  const { id } = req.params;
+  if (!ID.test(id)) return res.status(400).end();
+  const a = await access(id, req.user.id);
+  const p = a && thumbPath(a.spaceId, id);
+  if (!p || !fs.existsSync(p)) return res.status(404).json({ error: 'No preview' });
+  const head = Buffer.alloc(12);
+  const fd = await fsp.open(p, 'r');
+  await fd.read(head, 0, 12, 0);
+  await fd.close();
+  const type = head.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : head[0] === 0x89 ? 'image/png' : 'image/jpeg';
+  res.set({
+    'Content-Type': type,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'private, max-age=86400',
   });
   res.sendFile(p);
 });

@@ -5,6 +5,7 @@ import { createTask, deleteTask, restoreFromArchive, setDone, updateTask } from 
 import { addDays, today } from '../dates';
 import { Icon } from './Icon';
 import { Attachments } from './Attachments';
+import { celebrate } from '../celebrate';
 
 // The rich-text editor is the heaviest part of the app; load it on first use.
 const NotesEditor = lazy(() => import('./NotesEditor').then((m) => ({ default: m.NotesEditor })));
@@ -57,7 +58,10 @@ export function TaskDetail(props: { task: Task; lists: List[]; allTasks: Task[];
           role="checkbox"
           aria-checked={task.done}
           aria-label="Done"
-          onClick={() => setDone(task.id, !task.done)}
+          onClick={(e) => {
+            if (!task.done) celebrate(e.currentTarget);
+            void setDone(task.id, !task.done);
+          }}
         >
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
             <path d="M6 12.5l4 4L18 8" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />

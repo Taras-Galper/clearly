@@ -5,6 +5,7 @@ import { addAttachment, deleteAttachment } from '../model';
 import { attachmentBlob, useSync } from '../sync';
 import { formatSize } from '../dates';
 import { Icon } from './Icon';
+import { Thumb, showFiles } from './Preview';
 
 export function Attachments({ taskId }: { taskId: string }) {
   const items = useLiveQuery(
@@ -47,8 +48,8 @@ export function Attachments({ taskId }: { taskId: string }) {
       }}
     >
       <ul>
-        {(items ?? []).map((a) => (
-          <FileItem key={a.id} att={a} uploading={pending.includes(a.id)} />
+        {(items ?? []).map((a, i, all) => (
+          <FileItem key={a.id} att={a} uploading={pending.includes(a.id)} onPreview={() => showFiles(all, i)} />
         ))}
       </ul>
       <button className="add-file" onClick={() => input.current?.click()}>
@@ -68,26 +69,10 @@ export function Attachments({ taskId }: { taskId: string }) {
   );
 }
 
-function FileItem({ att, uploading }: { att: Attachment; uploading: boolean }) {
+function FileItem({ att, uploading, onPreview }: { att: Attachment; uploading: boolean; onPreview: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { session } = useSync();
-  const isImage = att.mime.startsWith('image/');
-  const [thumb, setThumb] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isImage) return;
-    let url: string | null = null;
-    attachmentBlob(att)
-      .then((b) => {
-        url = URL.createObjectURL(b);
-        setThumb(url);
-      })
-      .catch(() => {});
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [att.id, att.uploaded, isImage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = async (download: boolean) => {
     setBusy(true);
@@ -113,8 +98,8 @@ function FileItem({ att, uploading }: { att: Attachment; uploading: boolean }) {
 
   return (
     <li className="file">
-      <button className="file-open" onClick={() => open(false)} disabled={busy} title="Open">
-        {thumb ? <img src={thumb} alt="" /> : <span className="file-ext">{ext(att.filename)}</span>}
+      <button className="file-open" onClick={onPreview} disabled={busy} title="Preview">
+        <Thumb att={att} className="file-thumb" />
         <span className="file-text">
           <span className="file-name" dir="auto">{att.filename}</span>
           <span className="file-sub">
@@ -123,6 +108,9 @@ function FileItem({ att, uploading }: { att: Attachment; uploading: boolean }) {
             {error && <span className="error"> · {error}</span>}
           </span>
         </span>
+      </button>
+      <button className="icon-btn subtle" aria-label="Open in a new tab" title="Open" onClick={() => open(false)}>
+        <Icon name="external" size={16} />
       </button>
       <button className="icon-btn subtle" aria-label="Download" title="Download" onClick={() => open(true)}>
         <Icon name="download" size={16} />
@@ -137,9 +125,4 @@ function FileItem({ att, uploading }: { att: Attachment; uploading: boolean }) {
       </button>
     </li>
   );
-}
-
-function ext(name: string) {
-  const m = /\.([a-z0-9]{1,5})$/i.exec(name);
-  return (m ? m[1] : 'file').toUpperCase();
 }

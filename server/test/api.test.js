@@ -131,6 +131,21 @@ test('attachments: upload and download', async () => {
   assert.equal((await call('GET', `/attachments/${attId}/file`, { token: b.token })).status, 404);
   const pulled = await call('POST', '/sync', { token: a.token, body: { cursors: {} } });
   assert.equal(pulled.data.changes.attachments[0].uploaded, true);
+  assert.equal(pulled.data.changes.attachments[0].hasThumb, false);
+
+  // Preview image: stored, flagged on the row, and readable by members only.
+  const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 fake', 'latin1');
+  const thumb = new FormData();
+  thumb.append('thumb', new Blob([webp], { type: 'image/webp' }), 'thumb.webp');
+  assert.equal((await call('PUT', `/attachments/${attId}/thumb`, { token: a.token, form: thumb })).status, 200);
+  const bad = new FormData();
+  bad.append('thumb', new Blob(['<svg/>'], { type: 'image/svg+xml' }), 't.svg');
+  assert.equal((await call('PUT', `/attachments/${attId}/thumb`, { token: a.token, form: bad })).status, 400);
+  const got = await call('GET', `/attachments/${attId}/thumb`, { token: a.token });
+  assert.equal(got.status, 200);
+  assert.equal((await call('GET', `/attachments/${attId}/thumb`, { token: b.token })).status, 404);
+  const again = await call('POST', '/sync', { token: a.token, body: { cursors: pulled.data.cursors } });
+  assert.equal(again.data.changes.attachments[0].hasThumb, true);
 });
 
 test('email to task', async () => {

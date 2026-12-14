@@ -162,7 +162,7 @@ export async function signOut() {
   }
   stopBackground();
   localStorage.removeItem(SESSION_KEY);
-  await Promise.all([db.lists.clear(), db.sections.clear(), db.tasks.clear(), db.attachments.clear(), db.files.clear(), db.meta.clear()]);
+  await Promise.all([db.lists.clear(), db.sections.clear(), db.tasks.clear(), db.attachments.clear(), db.files.clear(), db.thumbs.clear(), db.meta.clear()]);
   set({ session: null, status: 'local', message: '', lastSync: null });
 }
 
@@ -201,6 +201,7 @@ export function syncNow(): Promise<void> {
         again = false;
         await syncOnce();
         await uploadPending();
+        await uploadThumbs();
       } while (again);
       set({ status: 'synced', message: '', lastSync: Date.now() });
     } catch (err) {
@@ -263,7 +264,7 @@ async function syncOnce() {
       method: 'POST',
       body: JSON.stringify({ cursors, changes }),
     });
-    await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files, db.meta], async () => {
+    await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files, db.thumbs, db.meta], async () => {
       // What we sent is saved unless it changed again while the request ran.
       for (const t of TABLES) {
         for (const sent of changes[t] || []) {
@@ -276,7 +277,10 @@ async function syncOnce() {
           const local = (await db[t].get(remote.id)) as Row | undefined;
           if (local?.dirty && local.clientMtime > remote.clientMtime && !remote.deleted) continue;
           await (db[t] as any).put({ ...remote, dirty: 0 });
-          if (t === 'attachments' && remote.deleted) await db.files.delete(remote.id);
+          if (t === 'attachments' && remote.deleted) {
+            await db.files.delete(remote.id);
+            await db.thumbs.delete(remote.id);
+          }
         }
       }
       // Spaces this person no longer belongs to leave this device.
@@ -284,7 +288,10 @@ async function syncOnce() {
       for (const t of TABLES) {
         const gone = (await db[t].filter((r) => !!r.spaceId && !member.has(r.spaceId)).primaryKeys()) as string[];
         if (gone.length) await db[t].bulkDelete(gone);
-        if (t === 'attachments' && gone.length) await db.files.bulkDelete(gone);
+        if (t === 'attachments' && gone.length) {
+          await db.files.bulkDelete(gone);
+          await db.thumbs.bulkDelete(gone);
+        }
       }
       await setMeta('spaces', res.spaces);
       await setMeta('cursors', res.cursors);
@@ -318,6 +325,41 @@ async function uploadPending() {
       throw err;
     }
   }
+}
+
+/** Previews made on this device go up after their attachment row. */
+async function uploadThumbs() {
+  const pending = await db.thumbs.where('pendingUpload').equals(1).toArray();
+  for (const th of pending) {
+    const att = await db.attachments.get(th.id);
+    if (!att || att.deleted || !th.blob) {
+      await db.thumbs.update(th.id, { pendingUpload: 0 });
+      continue;
+    }
+    if (att.dirty) continue;
+    const form = new FormData();
+    form.append('thumb', th.blob, 'preview.' + (th.blob.type.split('/')[1] || 'webp'));
+    try {
+      await api(`/attachments/${att.id}/thumb`, { method: 'PUT', body: form });
+      await db.thumbs.update(th.id, { pendingUpload: 0 });
+    } catch (err) {
+      // Viewers can't add previews, and a rejected image won't get better on retry.
+      if (err instanceof ApiError && [400, 403, 404, 413].includes(err.status)) {
+        await db.thumbs.update(th.id, { pendingUpload: 0 });
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+/** The preview image the server keeps for an attachment, or null if it has none. */
+export async function downloadThumb(att: Attachment): Promise<Blob | null> {
+  if (!state.session || !att.hasThumb) return null;
+  const res = await fetch(`${apiBase()}/attachments/${att.id}/thumb`, {
+    headers: { Authorization: `Bearer ${state.session.token}` },
+  }).catch(() => null);
+  return res && res.ok ? res.blob() : null;
 }
 
 /** A blob URL for an attachment: the copy on this device, else downloaded once and kept. */
