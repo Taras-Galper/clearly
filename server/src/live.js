@@ -1,0 +1,42 @@
+import { Router } from 'express';
+import { requireAuth } from './auth.js';
+
+/**
+ * Live change notifications over Server-Sent Events. A device holds
+ * GET /api/live open; when another device syncs, it gets a "changed" event and
+ * pulls. If a proxy breaks the stream, the client falls back to polling.
+ */
+const subscribers = new Map(); // userId -> Set<{ res, device }>
+
+export function notifyUser(userId, fromDevice = '') {
+  const subs = subscribers.get(userId);
+  if (!subs) return;
+  for (const s of subs) {
+    if (fromDevice && s.device === fromDevice) continue;
+    s.res.write(`event: changed\ndata: {}\n\n`);
+  }
+}
+
+export const liveRouter = Router();
+
+liveRouter.get('/', requireAuth, (req, res) => {
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders();
+  res.write(': connected\n\n');
+  const sub = { res, device: req.get('x-clearly-device') || '' };
+  const userId = req.user.id;
+  if (!subscribers.has(userId)) subscribers.set(userId, new Set());
+  subscribers.get(userId).add(sub);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+  req.on('close', () => {
+    clearInterval(ping);
+    const subs = subscribers.get(userId);
+    subs?.delete(sub);
+    if (subs && !subs.size) subscribers.delete(userId);
+  });
+});
