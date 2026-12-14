@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
@@ -31,6 +33,25 @@ export function createApp() {
   app.use('/api/attachments', filesRouter);
   app.use('/api/live', liveRouter);
 
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // Serve the web app too, so one Hostinger site runs everything.
+  if (config.webDir && fs.existsSync(path.join(config.webDir, 'index.html'))) {
+    app.use(
+      express.static(config.webDir, {
+        index: false,
+        setHeaders: (res, file) => {
+          // Hashed assets never change; the shell and service worker must stay fresh.
+          if (/[\\/]assets[\\/]/.test(file)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+          else res.set('Cache-Control', 'no-cache');
+        },
+      }),
+    );
+    app.get('/{*path}', (_req, res) => {
+      res.set('Cache-Control', 'no-cache');
+      res.sendFile(path.join(config.webDir, 'index.html'));
+    });
+  }
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {

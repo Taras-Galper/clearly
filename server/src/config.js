@@ -22,6 +22,8 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
   uploadDir: path.resolve(env.UPLOAD_DIR || './uploads'),
+  // Built web app to serve from the same address (blank to serve the API only).
+  webDir: env.WEB_DIR === undefined ? path.resolve(import.meta.dirname, '../../web/dist') : env.WEB_DIR,
   maxUploadBytes: Number(env.MAX_UPLOAD_MB || 50) * 1024 * 1024,
   mail: {
     enabled: bool(env.MAIL_ENABLED),

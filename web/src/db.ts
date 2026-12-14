@@ -1,0 +1,84 @@
+import Dexie, { type EntityTable } from 'dexie';
+
+/** Fields every synced row carries. `dirty` is local only: 1 = not yet sent. */
+interface Synced {
+  id: string;
+  createdAt: number;
+  clientMtime: number;
+  deleted: boolean;
+  rev?: number;
+  dirty: 0 | 1;
+}
+
+export interface List extends Synced {
+  title: string;
+  color: string;
+  position: number;
+}
+
+export interface Task extends Synced {
+  listId: string; // a list id, or INBOX
+  parentId: string | null; // set for subtasks
+  title: string;
+  notes: string; // sanitized HTML
+  done: boolean;
+  doneAt: number | null;
+  starred: boolean;
+  dueDate: string | null; // YYYY-MM-DD
+  dueTime: string | null; // HH:MM
+  position: number;
+  archivedAt: number | null;
+  source?: string; // 'email' when created by email to task
+}
+
+export interface Attachment extends Synced {
+  taskId: string;
+  filename: string;
+  mime: string;
+  size: number;
+  uploaded?: boolean; // set by the server once the bytes are stored
+}
+
+/** File bytes kept on this device: pending uploads and downloaded copies. */
+export interface FileBlob {
+  id: string; // attachment id
+  blob: Blob;
+  pendingUpload: 0 | 1;
+}
+
+export interface Meta {
+  key: string;
+  value: unknown;
+}
+
+export const INBOX = 'inbox';
+
+export class ClearlyDB extends Dexie {
+  lists!: EntityTable<List, 'id'>;
+  tasks!: EntityTable<Task, 'id'>;
+  attachments!: EntityTable<Attachment, 'id'>;
+  files!: EntityTable<FileBlob, 'id'>;
+  meta!: EntityTable<Meta, 'key'>;
+
+  constructor(name = 'clearly') {
+    super(name);
+    this.version(1).stores({
+      lists: 'id, dirty',
+      tasks: 'id, listId, parentId, dirty, dueDate',
+      attachments: 'id, taskId, dirty',
+      files: 'id, pendingUpload',
+      meta: 'key',
+    });
+  }
+}
+
+export const db = new ClearlyDB();
+
+export async function getMeta<T>(key: string, fallback: T): Promise<T> {
+  const row = await db.meta.get(key);
+  return row ? (row.value as T) : fallback;
+}
+
+export function setMeta(key: string, value: unknown) {
+  return db.meta.put({ key, value });
+}

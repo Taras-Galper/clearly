@@ -1,0 +1,17 @@
+{
+  "name": "clearly",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Clearly: fast, practical to-do lists that sync everywhere",
+  "workspaces": ["server", "web"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w web",
+    "start": "npm start -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "test": "npm test -w web && npm test -w server"
+  }
+}
