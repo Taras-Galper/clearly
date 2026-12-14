@@ -56,6 +56,7 @@ DB_NAME=clearly_test DB_PASSWORD=... npm test -w server  # API, against a throwa
 npm run build && npm start                          # then, with Playwright installed:
 node web/e2e/two-devices.mjs                        # two devices end to end
 node web/e2e/board.mjs                              # board: columns, drag and drop, sync
+SHARE_SQL_CMD="mysql clearly_test -e" node web/e2e/two-people.mjs  # two people sharing a list
 ```
 
 ## Deploying
@@ -75,13 +76,27 @@ The backend address is not fixed in code:
   address in the server's `CORS_ORIGINS`.
 - People can also change it in the app under **Account → Server**.
 
+## Accounts, spaces and sharing
+
+Every list, column, task and file belongs to a **space**. Each account has a
+personal space whose id is the account id. A shared space (a family list, a
+team) has several members, each an `owner`, `editor` or `viewer`
+(`spaces` and `space_members` tables). The server checks the writer's role on
+every write and file upload, and any member can read and download. Rows record
+who created them (`createdBy`) and who last changed them (`updatedBy`). New
+tasks, columns and files take the space of their list or task. Sharing
+screens and invitations come in phase 4; the data model and sync already
+support them (see `web/e2e/two-people.mjs`).
+
 ## How sync works
 
 Every change is written to the device first and marked unsent. The app sends
-unsent rows to `POST /api/sync` along with the revision it last saw. The server
-keeps the newest version of each row (by the time it was edited), gives each
-saved row a new per-account revision number, and returns every row newer than
-the app's revision. Deletions are final. Devices hold `GET /api/live` open, so
+unsent rows to `POST /api/sync` along with, for each of its spaces, the
+revision it last saw. The server keeps the newest version of each row (by the
+time it was edited), gives each saved row a new revision number in its space,
+and returns the person's spaces and every row newer than those revisions. If
+someone loses access to a space, its data leaves their devices at the next
+sync. Deletions are final. Devices hold `GET /api/live` open, so
 when one device syncs, the others pull straight away. If a network breaks that
 stream, they still sync every minute, when the app comes back into view, and
 when the connection returns.

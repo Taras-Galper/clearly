@@ -12,6 +12,12 @@ the Hostinger plan (Node.js + MySQL).
 - **One codebase.** The web app is the app; desktop and phone wrap it.
 - **Own the data.** The backend runs on our Hostinger plan; no third-party
   backend service. Secrets live in server environment variables, never in code.
+- **Built for many users from the start.** All data lives in *spaces*. Each
+  account gets a personal space (same id as the account); a shared list or a
+  team is another space with members whose role is owner, editor or viewer.
+  Every write is checked against the writer's role, sync revisions are counted
+  per space, and every row records who created and last changed it. Adding
+  sharing later (phase 4) adds screens and an invite flow, not a new data model.
 - **Configurable endpoints.** The backend address is not hard-coded: the web
   build reads `VITE_API_URL`, and the user can change the server address in
   Settings.

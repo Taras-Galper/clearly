@@ -1,9 +1,26 @@
 import { db, INBOX, getMeta, type Attachment, type List, type Section, type Task } from './db';
 import { addDays, today } from './dates';
-import { scheduleSync } from './sync';
+import { personalSpaceId, scheduleSync } from './sync';
 
 const now = () => Date.now();
 const uuid = () => crypto.randomUUID();
+
+/**
+ * The space a new row belongs to: its parent's (list, task) when it has one,
+ * else the person's personal space. Undefined before signing in; such rows
+ * join the personal space at the first sync.
+ */
+async function spaceFor(parent?: { listId?: string; taskId?: string }): Promise<string | undefined> {
+  if (parent?.taskId) {
+    const t = await db.tasks.get(parent.taskId);
+    if (t?.spaceId) return t.spaceId;
+  }
+  if (parent?.listId && parent.listId !== INBOX) {
+    const l = await db.lists.get(parent.listId);
+    if (l?.spaceId) return l.spaceId;
+  }
+  return personalSpaceId();
+}
 
 function stamp<T extends object>(patch: T) {
   return { ...patch, clientMtime: now(), dirty: 1 as const };
@@ -16,6 +33,7 @@ export async function createList(title: string): Promise<List> {
   const t = now();
   const list: List = {
     id: uuid(),
+    spaceId: await spaceFor(),
     title: title.trim() || 'Untitled list',
     color: '',
     position: Math.max(0, ...lists.map((l) => l.position)) + 1,
@@ -60,6 +78,7 @@ async function addSectionRow(listId: string, title: string, position: number): P
   const t = now();
   const section: Section = {
     id: uuid(),
+    spaceId: await spaceFor({ listId }),
     listId,
     title: title.trim() || 'Untitled',
     position,
@@ -142,6 +161,7 @@ export async function createTask(input: NewTask): Promise<Task> {
   const t = now();
   const task: Task = {
     id: uuid(),
+    spaceId: await spaceFor({ taskId: input.parentId ?? undefined, listId: input.listId }),
     listId: input.listId || INBOX,
     parentId: input.parentId ?? null,
     sectionId: input.sectionId ?? null,
@@ -170,6 +190,14 @@ export type TaskPatch = Partial<
 >;
 
 export async function updateTask(id: string, patch: TaskPatch) {
+  if (patch.listId !== undefined) {
+    // Moving into a list of another space (e.g. a shared list) will be its own
+    // server operation; plain sync never moves rows between spaces.
+    const [task, target] = [await db.tasks.get(id), await spaceFor({ listId: patch.listId })];
+    if (task?.spaceId && target && task.spaceId !== target) {
+      throw new Error('Moving tasks between personal and shared lists is not available yet');
+    }
+  }
   // A card moved to another list starts in that list's first column.
   if (patch.listId !== undefined && !('sectionId' in patch)) patch = { ...patch, sectionId: null };
   await db.tasks.update(id, stamp(patch));
@@ -236,6 +264,7 @@ export async function addAttachment(taskId: string, file: File) {
   const t = now();
   const att: Attachment = {
     id: uuid(),
+    spaceId: await spaceFor({ taskId }),
     taskId,
     filename: file.name || 'file',
     mime: file.type || 'application/octet-stream',

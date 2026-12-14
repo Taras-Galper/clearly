@@ -64,4 +64,5 @@ into view, and right after each change.
 ## Backups
 
 Back up the MySQL database and the `UPLOAD_DIR` folder together. Each
-attachment's file is stored as `UPLOAD_DIR/<account id>/<attachment id>`.
+attachment's file is stored as `UPLOAD_DIR/<space id>/<attachment id>`
+(a personal space has the same id as its account).

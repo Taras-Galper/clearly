@@ -4,19 +4,20 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { config } from './config.js';
-import { pool, withUserLock } from './db.js';
+import { pool, withSpaceLock, roleIn, canWrite } from './db.js';
 import { requireAuth } from './auth.js';
-import { notifyUser } from './live.js';
+import { notifySpace } from './live.js';
 
 const ID = /^[0-9a-f-]{36}$/i;
 
-export function filePath(userId, attachmentId) {
-  return path.join(config.uploadDir, userId, attachmentId);
+/** Files are stored per space: UPLOAD_DIR/<space id>/<attachment id>. */
+export function filePath(spaceId, attachmentId) {
+  return path.join(config.uploadDir, spaceId, attachmentId);
 }
 
 /** Store bytes for an attachment row and mark it uploaded (bumps its revision). */
-export async function storeFile(conn, nextRev, userId, attachmentId, srcPath, { size, mime }) {
-  const dest = filePath(userId, attachmentId);
+export async function storeFile(conn, nextRev, spaceId, attachmentId, srcPath, { size, mime }) {
+  const dest = filePath(spaceId, attachmentId);
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   await fsp.rename(srcPath, dest).catch(async () => {
     await fsp.copyFile(srcPath, dest);
@@ -48,20 +49,19 @@ filesRouter.put('/:id/file', requireAuth, upload.single('file'), async (req, res
     return res.status(400).json({ error: 'Missing file' });
   }
   try {
-    const found = await withUserLock(req.user.id, async (conn, nextRev) => {
-      const [rows] = await conn.query(
-        'SELECT id FROM attachments WHERE id = ? AND user_id = ? AND deleted = 0 FOR UPDATE',
-        [id, req.user.id],
-      );
-      if (!rows.length) return false;
-      await storeFile(conn, nextRev, req.user.id, id, req.file.path, {
+    const [found] = await pool.query('SELECT space_id FROM attachments WHERE id = ? AND deleted = 0', [id]);
+    const spaceId = found[0]?.space_id;
+    const role = spaceId ? await roleIn(pool, spaceId, req.user.id) : null;
+    if (!role) return res.status(404).json({ error: 'Attachment not found; sync first' });
+    if (!canWrite(role)) return res.status(403).json({ error: 'You can only view this list' });
+    await withSpaceLock(spaceId, async (conn, nextRev) => {
+      await conn.query('SELECT id FROM attachments WHERE id = ? FOR UPDATE', [id]);
+      await storeFile(conn, nextRev, spaceId, id, req.file.path, {
         size: req.file.size,
         mime: req.file.mimetype,
       });
-      return true;
     });
-    if (!found) return res.status(404).json({ error: 'Attachment not found; sync first' });
-    notifyUser(req.user.id);
+    notifySpace(spaceId);
     res.json({ ok: true });
   } finally {
     await fsp.unlink(req.file.path).catch(() => {});
@@ -73,11 +73,14 @@ filesRouter.get('/:id/file', requireAuth, async (req, res) => {
   const { id } = req.params;
   if (!ID.test(id)) return res.status(400).end();
   const [rows] = await pool.query(
-    'SELECT filename, mime FROM attachments WHERE id = ? AND user_id = ? AND deleted = 0 AND uploaded = 1',
-    [id, req.user.id],
+    'SELECT filename, mime, space_id FROM attachments WHERE id = ? AND deleted = 0 AND uploaded = 1',
+    [id],
   );
-  if (!rows.length) return res.status(404).json({ error: 'File not found' });
-  const p = filePath(req.user.id, id);
+  // Any member of the attachment's space may download it.
+  if (!rows.length || !(await roleIn(pool, rows[0].space_id, req.user.id))) {
+    return res.status(404).json({ error: 'File not found' });
+  }
+  const p = filePath(rows[0].space_id, id);
   if (!fs.existsSync(p)) return res.status(404).json({ error: 'File missing on server' });
   const name = rows[0].filename || 'file';
   const disposition = req.query.download ? 'attachment' : 'inline';

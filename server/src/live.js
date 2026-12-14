@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from './auth.js';
+import { pool } from './db.js';
 
 /**
  * Live change notifications over Server-Sent Events. A device holds
@@ -14,6 +15,16 @@ export function notifyUser(userId, fromDevice = '') {
   for (const s of subs) {
     if (fromDevice && s.device === fromDevice) continue;
     s.res.write(`event: changed\ndata: {}\n\n`);
+  }
+}
+
+/** Tell every member of a space that it changed. */
+export async function notifySpace(spaceId, fromDevice = '') {
+  try {
+    const [rows] = await pool.query('SELECT user_id FROM space_members WHERE space_id = ?', [spaceId]);
+    for (const r of rows) notifyUser(r.user_id, fromDevice);
+  } catch (err) {
+    console.error('[live] notify failed:', err.message);
   }
 }
 

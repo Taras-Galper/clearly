@@ -15,6 +15,15 @@ export interface User {
   email: string;
   name: string;
   inboxCode: string;
+  personalSpaceId?: string;
+}
+
+export interface Space {
+  id: string;
+  kind: 'personal' | 'shared' | string;
+  name: string;
+  ownerId: string;
+  role: 'owner' | 'editor' | 'viewer' | string;
 }
 
 interface Session {
@@ -136,7 +145,7 @@ async function startSession(path: string, body: object) {
   });
   localStorage.setItem(SESSION_KEY, JSON.stringify(res));
   set({ session: res, status: 'syncing', message: '' });
-  await setMeta('cursor', 0); // first sync with this account: send everything local, fetch everything remote
+  await setMeta('cursors', {}); // first sync with this account: send everything local, fetch everything remote
   startBackground();
   await syncNow();
 }
@@ -213,14 +222,31 @@ export function scheduleSync(delay = 700) {
   timer = setTimeout(() => void syncNow(), delay);
 }
 
-type Row = { id: string; clientMtime: number; dirty?: number; deleted?: boolean };
+type Row = { id: string; spaceId?: string; clientMtime: number; dirty?: number; deleted?: boolean };
+
+/** The signed-in person's personal space (same id as the account). */
+export function personalSpaceId(): string | undefined {
+  const u = state.session?.user;
+  return u ? u.personalSpaceId || u.id : undefined;
+}
+
+/** Rows made before signing in have no space yet: they go to the personal space. */
+async function adoptLocalRows() {
+  const space = personalSpaceId();
+  if (!space) return;
+  for (const t of TABLES) {
+    const rows = (await db[t].filter((r) => !r.spaceId).toArray()) as Row[];
+    for (const r of rows) await db[t].update(r.id, { spaceId: space, dirty: 1 });
+  }
+}
 
 async function syncOnce() {
   if (state.status !== 'syncing') set({ status: 'syncing' });
+  await adoptLocalRows();
   let hasMore = true;
   let pushed = false;
   while (hasMore) {
-    const cursor = await getMeta<number>('cursor', 0);
+    const cursors = await getMeta<Record<string, number>>('cursors', {});
     const changes: Record<string, Row[]> = {};
     if (!pushed) {
       for (const t of TABLES) {
@@ -228,9 +254,14 @@ async function syncOnce() {
         changes[t] = rows.map(({ dirty: _d, ...r }) => r as Row);
       }
     }
-    const res = await api<{ changes: Record<string, Row[]>; cursor: number; hasMore: boolean }>('/sync', {
+    const res = await api<{
+      spaces: Space[];
+      changes: Record<string, Row[]>;
+      cursors: Record<string, number>;
+      hasMore: boolean;
+    }>('/sync', {
       method: 'POST',
-      body: JSON.stringify({ cursor, changes }),
+      body: JSON.stringify({ cursors, changes }),
     });
     await db.transaction('rw', [db.lists, db.sections, db.tasks, db.attachments, db.files, db.meta], async () => {
       // What we sent is saved unless it changed again while the request ran.
@@ -248,7 +279,15 @@ async function syncOnce() {
           if (t === 'attachments' && remote.deleted) await db.files.delete(remote.id);
         }
       }
-      await setMeta('cursor', res.cursor);
+      // Spaces this person no longer belongs to leave this device.
+      const member = new Set(res.spaces.map((x) => x.id));
+      for (const t of TABLES) {
+        const gone = (await db[t].filter((r) => !!r.spaceId && !member.has(r.spaceId)).primaryKeys()) as string[];
+        if (gone.length) await db[t].bulkDelete(gone);
+        if (t === 'attachments' && gone.length) await db.files.bulkDelete(gone);
+      }
+      await setMeta('spaces', res.spaces);
+      await setMeta('cursors', res.cursors);
     });
     pushed = true;
     hasMore = res.hasMore;

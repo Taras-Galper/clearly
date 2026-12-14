@@ -90,6 +90,9 @@ export function rowToApi(kind, row) {
   const def = ENTITIES[kind];
   const out = {
     id: row.id,
+    spaceId: row.space_id,
+    createdBy: row.user_id,
+    updatedBy: row.updated_by || row.user_id,
     createdAt: Number(row.created_at),
     clientMtime: Number(row.client_mtime),
     deleted: !!row.deleted,
@@ -115,7 +118,13 @@ export function parseChange(kind, change) {
   const def = ENTITIES[kind];
   if (!change || typeof change !== 'object') return null;
   const base = z
-    .object({ id: z.string().uuid().or(z.string().regex(/^[\w-]{1,36}$/)), clientMtime: ms, createdAt: ms.optional(), deleted: z.boolean().optional() })
+    .object({
+      id: z.string().regex(/^[\w-]{1,36}$/),
+      spaceId: z.string().regex(/^[\w-]{1,36}$/).optional(),
+      clientMtime: ms,
+      createdAt: ms.optional(),
+      deleted: z.boolean().optional(),
+    })
     .safeParse(change);
   if (!base.success) return null;
   const cols = {};
@@ -127,6 +136,7 @@ export function parseChange(kind, change) {
   }
   return {
     id: base.data.id,
+    spaceId: base.data.spaceId,
     createdAt: base.data.createdAt ?? base.data.clientMtime,
     clientMtime: base.data.clientMtime,
     deleted: base.data.deleted ? 1 : 0,

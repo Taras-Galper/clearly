@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool } from './db.js';
+import { pool, ensurePersonalSpace } from './db.js';
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 export const newInboxCode = () => crypto.randomBytes(6).toString('hex'); // 12 chars
@@ -18,7 +18,8 @@ async function createSession(userId, device) {
 }
 
 function publicUser(u) {
-  return { id: u.id, email: u.email, name: u.name, inboxCode: u.inbox_code };
+  // The personal space has the account's id.
+  return { id: u.id, email: u.email, name: u.name, inboxCode: u.inbox_code, personalSpaceId: u.id };
 }
 
 /** Express middleware: requires `Authorization: Bearer <token>`. */
@@ -76,10 +77,23 @@ authRouter.post('/register', async (req, res) => {
     name: name || '',
     inbox_code: newInboxCode(),
   };
-  await pool.query(
-    'INSERT INTO users (id, email, password_hash, name, inbox_code, rev, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
-    [user.id, email, await bcrypt.hash(password, 10), user.name, user.inbox_code, Date.now()],
-  );
+  const hash = await bcrypt.hash(password, 10);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query(
+      'INSERT INTO users (id, email, password_hash, name, inbox_code, rev, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+      [user.id, email, hash, user.name, user.inbox_code, Date.now()],
+    );
+    await ensurePersonalSpace(conn, user.id);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'An account with this email already exists' });
+    throw err;
+  } finally {
+    conn.release();
+  }
   const token = await createSession(user.id, device);
   res.status(201).json({ token, user: publicUser(user) });
 });

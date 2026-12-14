@@ -104,39 +104,124 @@ const SCHEMA = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+// Spaces: every synced row belongs to one. A person's personal space has the
+// same id as their account; a team or a shared list is another space with
+// several members. Sync revisions are counted per space, so an edit by any
+// member reaches every member's devices.
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS spaces (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    kind VARCHAR(20) NOT NULL DEFAULT 'personal',
+    name VARCHAR(255) NOT NULL DEFAULT '',
+    owner_id CHAR(36) NOT NULL,
+    rev BIGINT NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS space_members (
+    space_id CHAR(36) NOT NULL,
+    user_id CHAR(36) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'editor',
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (space_id, user_id),
+    KEY ix_members_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+);
+
+export const SYNCED_TABLES = ['lists', 'sections', 'tasks', 'attachments'];
+
 // Columns added after the first release: [table, column, definition].
 const ADDED_COLUMNS = [
   ['lists', 'view', "VARCHAR(10) NOT NULL DEFAULT 'list'"],
   ['tasks', 'section_id', 'CHAR(36) NULL'],
+  // user_id on synced rows means "created by"; space_id says who can see it.
+  ...SYNCED_TABLES.flatMap((t) => [
+    [t, 'space_id', 'CHAR(36) NULL'],
+    [t, 'updated_by', 'CHAR(36) NULL'],
+  ]),
 ];
+
+async function hasColumn(table, column) {
+  const [rows] = await pool.query(
+    'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [table, column],
+  );
+  return rows.length > 0;
+}
+
+async function hasIndex(table, index) {
+  const [rows] = await pool.query(
+    'SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
+    [table, index],
+  );
+  return rows.length > 0;
+}
+
+/** Give an account its personal space (id = account id) with itself as owner. */
+export async function ensurePersonalSpace(conn, userId, rev = 0) {
+  const now = Date.now();
+  await conn.query(
+    `INSERT IGNORE INTO spaces (id, kind, name, owner_id, rev, created_at) VALUES (?, 'personal', '', ?, ?, ?)`,
+    [userId, userId, rev, now],
+  );
+  await conn.query(
+    `INSERT IGNORE INTO space_members (space_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)`,
+    [userId, userId, now],
+  );
+}
 
 export async function migrate() {
   for (const sql of SCHEMA) await pool.query(sql);
   // MySQL 8 has no ADD COLUMN IF NOT EXISTS, so check first.
   for (const [table, column, ddl] of ADDED_COLUMNS) {
-    const [rows] = await pool.query(
-      'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
-      [table, column],
-    );
-    if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${ddl}`);
+    if (!(await hasColumn(table, column))) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${ddl}`);
+  }
+  for (const table of SYNCED_TABLES) {
+    if (!(await hasIndex(table, 'ix_space_rev'))) await pool.query(`ALTER TABLE \`${table}\` ADD KEY ix_space_rev (space_id, rev)`);
+  }
+  // Data from before spaces: each account's rows go into its personal space,
+  // which continues the account's old revision count.
+  const [users] = await pool.query(
+    'SELECT u.id, u.rev FROM users u LEFT JOIN spaces s ON s.id = u.id WHERE s.id IS NULL',
+  );
+  for (const u of users) await ensurePersonalSpace(pool, u.id, Number(u.rev));
+  for (const table of SYNCED_TABLES) {
+    await pool.query(`UPDATE \`${table}\` SET space_id = user_id WHERE space_id IS NULL`);
   }
 }
 
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** The person's role in a space, or null if they are not a member. */
+export async function roleIn(conn, spaceId, userId) {
+  const [rows] = await conn.query('SELECT role FROM space_members WHERE space_id = ? AND user_id = ?', [
+    spaceId,
+    userId,
+  ]);
+  return rows[0]?.role ?? null;
+}
+
+export const canWrite = (role) => role === 'owner' || role === 'editor';
+
 /**
- * Run fn inside a transaction that holds the user's row lock. Every write to a
- * user's data goes through here, so revisions are assigned in commit order and
- * a sync cursor never skips a row.
+ * Run fn inside a transaction that holds the space's row lock. Every write to
+ * a space's data goes through here, so revisions are assigned in commit order
+ * and a sync cursor never skips a row.
  */
-export async function withUserLock(userId, fn) {
+export async function withSpaceLock(spaceId, fn) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [rows] = await conn.query('SELECT rev FROM users WHERE id = ? FOR UPDATE', [userId]);
-    if (!rows.length) throw Object.assign(new Error('User not found'), { status: 404 });
+    const [rows] = await conn.query('SELECT rev FROM spaces WHERE id = ? FOR UPDATE', [spaceId]);
+    if (!rows.length) throw new HttpError(404, 'Space not found');
     let rev = Number(rows[0].rev);
     const nextRev = () => ++rev;
     const result = await fn(conn, nextRev);
-    await conn.query('UPDATE users SET rev = ? WHERE id = ?', [rev, userId]);
+    await conn.query('UPDATE spaces SET rev = ? WHERE id = ?', [rev, spaceId]);
     await conn.commit();
     return result;
   } catch (err) {

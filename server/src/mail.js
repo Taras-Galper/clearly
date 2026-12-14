@@ -5,11 +5,11 @@ import path from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { config } from './config.js';
-import { pool, withUserLock } from './db.js';
+import { pool, withSpaceLock } from './db.js';
 import { applyChange } from './sync.js';
 import { cleanNotes } from './entities.js';
 import { storeFile } from './files.js';
-import { notifyUser } from './live.js';
+import { notifySpace } from './live.js';
 
 /**
  * Email to task. Each account has a private code; mail sent or forwarded to
@@ -104,8 +104,10 @@ export async function messageToTask(raw) {
   }
 
   try {
-    await withUserLock(user.id, async (conn, nextRev) => {
-      await applyChange(conn, nextRev, user.id, 'tasks', {
+    // Email lands in the Inbox of the person's personal space (same id as the account).
+    const spaceId = user.id;
+    await withSpaceLock(spaceId, async (conn, nextRev) => {
+      await applyChange(conn, nextRev, user.id, spaceId, 'tasks', {
         id: taskId,
         createdAt: now,
         clientMtime: now,
@@ -119,7 +121,7 @@ export async function messageToTask(raw) {
       });
       await conn.query('UPDATE tasks SET source = ? WHERE id = ?', ['email', taskId]);
       for (const f of files) {
-        await applyChange(conn, nextRev, user.id, 'attachments', {
+        await applyChange(conn, nextRev, user.id, spaceId, 'attachments', {
           id: f.id,
           createdAt: now,
           clientMtime: now,
@@ -131,14 +133,14 @@ export async function messageToTask(raw) {
             size: f.att.size,
           },
         });
-        await storeFile(conn, nextRev, user.id, f.id, f.tmp, { size: f.att.size, mime: f.att.contentType });
+        await storeFile(conn, nextRev, spaceId, f.id, f.tmp, { size: f.att.size, mime: f.att.contentType });
       }
       await conn.query('INSERT INTO mail_seen (message_key, created_at) VALUES (?, ?)', [key, now]);
     });
   } finally {
     for (const f of files) await fsp.unlink(f.tmp).catch(() => {});
   }
-  notifyUser(user.id);
+  notifySpace(user.id);
   return taskId;
 }
 

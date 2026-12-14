@@ -3,6 +3,10 @@ import Dexie, { type EntityTable } from 'dexie';
 /** Fields every synced row carries. `dirty` is local only: 1 = not yet sent. */
 interface Synced {
   id: string;
+  /** The space the row belongs to; missing until the device signs in. */
+  spaceId?: string;
+  createdBy?: string; // account ids, filled in by the server
+  updatedBy?: string;
   createdAt: number;
   clientMtime: number;
   deleted: boolean;
@@ -80,6 +84,12 @@ export class ClearlyDB extends Dexie {
       meta: 'key',
     });
     this.version(2).stores({ sections: 'id, listId, dirty' });
+    this.version(3).stores({
+      lists: 'id, dirty, spaceId',
+      sections: 'id, listId, dirty, spaceId',
+      tasks: 'id, listId, parentId, dirty, dueDate, spaceId',
+      attachments: 'id, taskId, dirty, spaceId',
+    });
   }
 }
 

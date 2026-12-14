@@ -62,7 +62,7 @@ test('sync: push, pull, last-write-wins, deletes, isolation', async () => {
   const push = await call('POST', '/sync', {
     token: a.token,
     body: {
-      cursor: 0,
+      cursors: {},
       changes: {
         lists: [{ id: listId, title: 'Groceries', color: '', position: 1, clientMtime: t0 }],
         tasks: [{
@@ -78,11 +78,11 @@ test('sync: push, pull, last-write-wins, deletes, isolation', async () => {
   const task = push.data.changes.tasks.find((t) => t.id === taskId);
   assert.equal(task.notes, '<p>2%</p>', 'notes are sanitized');
   assert.equal(task.starred, true);
-  const cursor = push.data.cursor;
+  const cursors = push.data.cursors;
 
   // Older write loses, newer write wins.
-  await call('POST', '/sync', { token: a.token, body: { cursor, changes: { tasks: [{ id: taskId, title: 'Old', clientMtime: t0 - 1 }] } } });
-  const win = await call('POST', '/sync', { token: a.token, body: { cursor, changes: { tasks: [{ id: taskId, title: 'Oat milk', done: true, clientMtime: t0 + 5 }] } } });
+  await call('POST', '/sync', { token: a.token, body: { cursors, changes: { tasks: [{ id: taskId, title: 'Old', clientMtime: t0 - 1 }] } } });
+  const win = await call('POST', '/sync', { token: a.token, body: { cursors, changes: { tasks: [{ id: taskId, title: 'Oat milk', done: true, clientMtime: t0 + 5 }] } } });
   const latest = win.data.changes.tasks.filter((t) => t.id === taskId);
   assert.equal(latest.length, 1);
   assert.equal(latest[0].title, 'Oat milk');
@@ -90,19 +90,19 @@ test('sync: push, pull, last-write-wins, deletes, isolation', async () => {
 
   // A second account cannot read or overwrite it.
   const b = await signUp();
-  const bPull = await call('POST', '/sync', { token: b.token, body: { cursor: 0, changes: { tasks: [{ id: taskId, title: 'hijack', clientMtime: t0 + 99 }] } } });
+  const bPull = await call('POST', '/sync', { token: b.token, body: { cursors: {}, changes: { tasks: [{ id: taskId, title: 'hijack', clientMtime: t0 + 99 }] } } });
   assert.equal(bPull.data.applied, 0);
   assert.equal(bPull.data.changes.tasks.length, 0);
 
   // Deletes are final.
-  await call('POST', '/sync', { token: a.token, body: { cursor, changes: { tasks: [{ id: taskId, deleted: true, clientMtime: t0 + 10 }] } } });
-  const after = await call('POST', '/sync', { token: a.token, body: { cursor: 0, changes: { tasks: [{ id: taskId, title: 'back', clientMtime: t0 + 20 }] } } });
+  await call('POST', '/sync', { token: a.token, body: { cursors, changes: { tasks: [{ id: taskId, deleted: true, clientMtime: t0 + 10 }] } } });
+  const after = await call('POST', '/sync', { token: a.token, body: { cursors: {}, changes: { tasks: [{ id: taskId, title: 'back', clientMtime: t0 + 20 }] } } });
   const final = after.data.changes.tasks.find((t) => t.id === taskId);
   assert.equal(final.deleted, true);
   assert.equal(final.title, 'Oat milk');
 
   // Pulling from the latest cursor returns nothing new.
-  const idle = await call('POST', '/sync', { token: a.token, body: { cursor: after.data.cursor } });
+  const idle = await call('POST', '/sync', { token: a.token, body: { cursors: after.data.cursors } });
   assert.equal(idle.data.changes.tasks.length + idle.data.changes.lists.length, 0);
 });
 
@@ -114,7 +114,7 @@ test('attachments: upload and download', async () => {
   await call('POST', '/sync', {
     token: a.token,
     body: {
-      cursor: 0,
+      cursors: {},
       changes: {
         tasks: [{ id: taskId, listId: 'inbox', title: 'Plan', clientMtime: now }],
         attachments: [{ id: attId, taskId, filename: 'plan.txt', mime: 'text/plain', size: 5, clientMtime: now }],
@@ -129,7 +129,7 @@ test('attachments: upload and download', async () => {
   assert.equal(dl.data, 'hello');
   const b = await signUp();
   assert.equal((await call('GET', `/attachments/${attId}/file`, { token: b.token })).status, 404);
-  const pulled = await call('POST', '/sync', { token: a.token, body: { cursor: 0 } });
+  const pulled = await call('POST', '/sync', { token: a.token, body: { cursors: {} } });
   assert.equal(pulled.data.changes.attachments[0].uploaded, true);
 });
 
@@ -166,7 +166,7 @@ test('email to task', async () => {
   assert.ok(id);
   assert.equal(await messageToTask(Buffer.from(raw)), null, 'same message is not added twice');
 
-  const pulled = await call('POST', '/sync', { token: a.token, body: { cursor: 0 } });
+  const pulled = await call('POST', '/sync', { token: a.token, body: { cursors: {} } });
   const task = pulled.data.changes.tasks[0];
   assert.equal(task.title, 'Send the quote');
   assert.equal(task.listId, 'inbox');
@@ -188,7 +188,7 @@ test('board: list view mode, sections and task columns sync', async () => {
   const r = await call('POST', '/sync', {
     token: a.token,
     body: {
-      cursor: 0,
+      cursors: {},
       changes: {
         lists: [{ id: listId, title: 'Kitchen', color: '', position: 1, view: 'board', clientMtime: t0 }],
         sections: [
@@ -207,7 +207,99 @@ test('board: list view mode, sections and task columns sync', async () => {
   assert.equal(r.data.changes.tasks[0].sectionId, colB);
   const bad = await call('POST', '/sync', {
     token: a.token,
-    body: { cursor: r.data.cursor, changes: { lists: [{ id: listId, view: 'grid', clientMtime: t0 + 1 }] } },
+    body: { cursors: r.data.cursors, changes: { lists: [{ id: listId, view: 'grid', clientMtime: t0 + 1 }] } },
   });
   assert.equal(bad.data.rejected, 1);
+});
+
+test('multi-user: shared space with editor and viewer, isolation, live attribution', async () => {
+  const owner = await signUp();
+  const editor = await signUp();
+  const viewer = await signUp();
+  const outsider = await signUp();
+  assert.equal(owner.user.personalSpaceId, owner.user.id);
+
+  // Sharing has no API yet (phase 4); set up a shared space directly.
+  const spaceId = crypto.randomUUID();
+  const now = Date.now();
+  await pool.query("INSERT INTO spaces (id, kind, name, owner_id, rev, created_at) VALUES (?, 'shared', 'Family', ?, 0, ?)", [spaceId, owner.user.id, now]);
+  await pool.query(
+    "INSERT INTO space_members (space_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?), (?, ?, 'editor', ?), (?, ?, 'viewer', ?)",
+    [spaceId, owner.user.id, now, spaceId, editor.user.id, now, spaceId, viewer.user.id, now],
+  );
+
+  const listId = crypto.randomUUID();
+  const taskId = crypto.randomUUID();
+  const ownerPush = await call('POST', '/sync', {
+    token: owner.token,
+    body: {
+      cursors: {},
+      changes: {
+        lists: [{ id: listId, spaceId, title: 'Groceries', color: '', position: 1, clientMtime: now }],
+        tasks: [
+          { id: taskId, spaceId, listId, title: 'Bread', clientMtime: now },
+          { id: crypto.randomUUID(), title: 'Private task', clientMtime: now }, // personal space
+        ],
+      },
+    },
+  });
+  assert.equal(ownerPush.data.applied, 3);
+  assert.deepEqual(ownerPush.data.spaces.map((s) => s.kind).sort(), ['personal', 'shared']);
+
+  // The editor sees the shared list but not the owner's private task, and can edit.
+  const e1 = await call('POST', '/sync', { token: editor.token, body: { cursors: {} } });
+  assert.deepEqual(e1.data.changes.tasks.map((t) => t.title), ['Bread']);
+  assert.equal(e1.data.spaces.find((s) => s.id === spaceId).role, 'editor');
+  const e2 = await call('POST', '/sync', {
+    token: editor.token,
+    body: { cursors: e1.data.cursors, changes: { tasks: [{ id: taskId, spaceId, listId, title: 'Rye bread', clientMtime: now + 1 }] } },
+  });
+  assert.equal(e2.data.applied, 1);
+
+  // The owner's next sync (from its old cursor) gets the editor's change, with who made it.
+  const o2 = await call('POST', '/sync', { token: owner.token, body: { cursors: ownerPush.data.cursors } });
+  const bread = o2.data.changes.tasks.find((t) => t.id === taskId);
+  assert.equal(bread.title, 'Rye bread');
+  assert.equal(bread.createdBy, owner.user.id);
+  assert.equal(bread.updatedBy, editor.user.id);
+
+  // The viewer can read but not write.
+  const v = await call('POST', '/sync', {
+    token: viewer.token,
+    body: { cursors: {}, changes: { tasks: [{ id: taskId, spaceId, listId, title: 'hack', clientMtime: now + 5 }] } },
+  });
+  assert.equal(v.data.applied, 0);
+  assert.equal(v.data.rejected, 1);
+  assert.equal(v.data.changes.tasks.find((t) => t.id === taskId).title, 'Rye bread');
+
+  // An outsider can neither see nor write into the space, nor steal a row by
+  // pushing it into their own space.
+  const x = await call('POST', '/sync', {
+    token: outsider.token,
+    body: {
+      cursors: { [spaceId]: 0 },
+      changes: { tasks: [
+        { id: taskId, spaceId, listId, title: 'hack', clientMtime: now + 9 },
+        { id: taskId, listId, title: 'stolen', clientMtime: now + 9 },
+      ] },
+    },
+  });
+  assert.equal(x.data.applied, 0);
+  assert.equal(x.data.changes.tasks.length, 0);
+  assert.equal(x.data.spaces.length, 1);
+
+  // Files in a shared space: the editor uploads, the viewer downloads, the outsider cannot.
+  const attId = crypto.randomUUID();
+  await call('POST', '/sync', {
+    token: editor.token,
+    body: { cursors: {}, changes: { attachments: [{ id: attId, spaceId, taskId, filename: 'list.txt', mime: 'text/plain', size: 4, clientMtime: now }] } },
+  });
+  const form = new FormData();
+  form.append('file', new Blob(['eggs'], { type: 'text/plain' }), 'list.txt');
+  assert.equal((await call('PUT', `/attachments/${attId}/file`, { token: editor.token, form })).status, 200);
+  assert.equal((await call('GET', `/attachments/${attId}/file`, { token: viewer.token })).data, 'eggs');
+  assert.equal((await call('GET', `/attachments/${attId}/file`, { token: outsider.token })).status, 404);
+  const form2 = new FormData();
+  form2.append('file', new Blob(['nope'], { type: 'text/plain' }), 'list.txt');
+  assert.equal((await call('PUT', `/attachments/${attId}/file`, { token: viewer.token, form: form2 })).status, 403);
 });
