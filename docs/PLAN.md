@@ -50,7 +50,8 @@ the Hostinger plan (Node.js + MySQL).
 7. **Notebooks** of standalone notes, linked to tasks.
 8. **Tags and full search**, including text inside PDFs and photos (OCR).
 9. **Chrome web clipper** that saves a page, selection or link as a task or note.
-10. **AI assistant (Claude)**, added at the user's request:
+10. **AI assistant**, on your choice of Claude, ChatGPT, Gemini or Grok, added
+    at the user's request:
     - **Smart capture**: type or paste anything messy (a sentence, an email,
       meeting notes) and get clean tasks with dates, lists and steps, shown as
       a preview to accept, edit or drop.
@@ -62,19 +63,37 @@ the Hostinger plan (Node.js + MySQL).
     - **Summaries of emails and files**: email-to-task and attachments (PDFs,
       photos) get a short summary and suggested next steps in the notes.
 
+    Providers:
+    - The server has one provider-neutral AI layer that every AI feature
+      calls, with one adapter per provider, each using its vendor's official
+      SDK:
+      - **Claude** (Anthropic, `@anthropic-ai/sdk`), default model
+        `claude-opus-5-5`.
+      - **ChatGPT** (OpenAI, `openai`).
+      - **Gemini** (Google, `@google/genai`).
+      - **Grok** (xAI, its official API).
+    - Each provider's API key is its own Hostinger environment variable
+      (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`).
+      Only providers with a key set are offered in the app.
+    - `AI_DEFAULT_PROVIDER` sets the server default, and each account can pick
+      another provider in Settings. The model for each provider is set in one
+      place in the server config.
+    - Features that need structured output (smart capture, break down) are
+      checked against a shared schema whatever the provider, so results look
+      the same. If a provider fails or refuses, the app says so and offers to
+      retry with another provider; it never switches silently.
+
     Design rules:
-    - AI runs only on the server. The Anthropic API key is a Hostinger
-      environment variable and never reaches a browser or the repository.
-    - It uses the current Claude model (`claude-opus-5-5`), set in one place
-      in the server config.
+    - AI runs only on the server. API keys never reach a browser or the
+      repository.
     - AI sees only spaces the person belongs to, and every change it proposes
       goes through the same permission checks and sync as a person's own edit,
       recorded as made by that person.
     - Nothing changes without the person's confirmation.
     - A per-account daily usage limit keeps costs predictable, and AI can be
       switched off for the whole server or for one account.
-    - Text sent to AI goes to Anthropic's API. The app says so where AI is
-      used, and email and file summaries are opt-in.
+    - Text sent to AI goes to the chosen provider's API. The app names that
+      provider where AI is used, and email and file summaries are opt-in.
 
 ## Phase 3 — native apps
 
@@ -91,7 +110,9 @@ the Hostinger plan (Node.js + MySQL).
 ## Open items
 
 - Backend subdomain on Hostinger: not confirmed yet (configurable everywhere).
-- AI: an Anthropic API key for the server (from the Claude Console), needed
-  when phase 2 starts.
+- AI: an API key for each provider you want to use (Anthropic, OpenAI,
+  Google, xAI), set in Hostinger environment variables when phase 2 starts.
+  ChatGPT, Gemini and Grok chat subscriptions don't include API access, so
+  each API is billed separately by its vendor.
 - Email-to-task mailbox: needs a mailbox on the Hostinger plan for the server
   to read (IMAP). See `docs/EMAIL_TO_TASK.md`.
