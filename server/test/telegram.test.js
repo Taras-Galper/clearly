@@ -58,6 +58,15 @@ after(async () => {
   await pool.end();
 });
 
+/** Posts an update; data is the reply the bot sent with sendMessage, or {}. */
+async function post(url, body, headers) {
+  const from = telegramCalls.length;
+  const r = await call('POST', url, { body, headers });
+  const sent = telegramCalls.slice(from).filter((c) => c.method === 'sendMessage');
+  assert.ok(sent.length <= 1, 'one reply per update');
+  assert.ok(r.status !== 200 || (r.data && Object.keys(r.data).length === 0), 'the webhook answers with an empty body');
+  return r.status === 200 ? { status: r.status, data: sent[0]?.body ?? {}, token: sent[0]?.token } : r;
+}
 async function call(method, url, { token, body, headers = {} } = {}) {
   const h = { ...headers };
   if (token) h.authorization = `Bearer ${token}`;
@@ -88,7 +97,7 @@ function update(fromId, message = {}, chatType = 'private') {
   };
 }
 const hook = (body, secret = SECRET) =>
-  call('POST', '/telegram/webhook', { body, headers: secret ? { 'x-telegram-bot-api-secret-token': secret } : {} });
+  post('/telegram/webhook', body, secret ? { 'x-telegram-bot-api-secret-token': secret } : {});
 async function tasksOf(token) {
   const r = await call('POST', '/sync', { token, body: { cursors: {}, changes: {} } });
   return { tasks: r.data.changes.tasks.filter((t) => !t.deleted), attachments: r.data.changes.attachments };
@@ -135,7 +144,7 @@ test('telegram: webhook secret, allowed users only, private chats only', async (
   assert.deepEqual((await hook(update(STRANGER, { text: 'Buy milk' }))).data, {});
   // An allowed person who hasn't linked yet is told how.
   const r = await hook(update(ALSO_ALLOWED, { text: 'Buy milk' }));
-  assert.equal(r.data.method, 'sendMessage');
+  assert.ok(r.token, 'the reply went out as a sendMessage call');
   assert.equal(r.data.chat_id, ALSO_ALLOWED);
   assert.match(r.data.text, /not linked/);
   // Groups are ignored, even from an allowed person.
@@ -271,11 +280,12 @@ test('telegram: an account connects its own bot from Settings', async () => {
   assert.equal((await put(b, { token: own, allowed: '700000007' })).status, 409);
 
   const send = (fromId, message, secret = hook.body.secret_token) =>
-    call('POST', `/telegram/hook/${id}`, { body: update(fromId, message), headers: { 'x-telegram-bot-api-secret-token': secret } });
+    post(`/telegram/hook/${id}`, update(fromId, message), { 'x-telegram-bot-api-secret-token': secret });
   assert.equal((await send(700000005, { text: 'hi' }, SECRET)).status, 401, "another bot's secret doesn't fit");
   assert.deepEqual((await send(700000099, { text: 'Buy milk' })).data, {}, 'strangers are ignored');
   assert.match((await send(700000005, { text: '/start' })).data.text, /^Connected to Clearly/);
   const r = await send(700000006, { text: 'Order tiles friday' });
+  assert.equal(r.token, own, "the account's own bot sends the reply");
   assert.equal(r.data.text, 'Added to Inbox: Order tiles\nDue Fri 18 Dec');
   files.set('own1', crypto.randomBytes(500));
   telegramCalls.length = 0;

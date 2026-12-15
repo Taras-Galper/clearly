@@ -3,7 +3,8 @@
 // Needs the app running with TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS and
 // TELEGRAM_BOT_USERNAME set; pass the same token and one allowed ID here as
 // TELEGRAM_BOT_TOKEN and TELEGRAM_TEST_USER. Telegram itself is played by this
-// script, which calls the webhook the way Telegram does.
+// script, which calls the webhook the way Telegram does. The bot's replies go
+// out as sendMessage calls to Telegram (the server tests check their text).
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -35,7 +36,8 @@ async function telegramSends(text) {
       message: { message_id: updateId, date: Math.floor(Date.now() / 1000), from: { id: USER, is_bot: false, first_name: 'Taras' }, chat: { id: USER, type: 'private' }, text },
     }),
   });
-  return res.json();
+  const body = await res.json();
+  if (res.status !== 200 || Object.keys(body).length) fail(`webhook answered ${res.status} ${JSON.stringify(body)}`);
 }
 
 const browser = await chromium.launch();
@@ -60,15 +62,13 @@ await page.locator('.telegram').scrollIntoViewIfNeeded();
 await page.screenshot({ path: path.join(OUT, 'link.png') });
 step('Settings → Telegram gives a one-time link to the bot, and a /start fallback');
 
-const linked = await telegramSends(`/start ${code}`);
-if (!/^Linked to Clearly/.test(linked.text)) fail(`bot said: ${linked.text}`);
+await telegramSends(`/start ${code}`);
 await page.waitForSelector('.telegram >> text=Linked to Taras', { timeout: 10000 });
 await page.screenshot({ path: path.join(OUT, 'linked.png') });
 step('tapping Start in Telegram links it; Settings shows it linked by itself');
 
 await page.keyboard.press('Escape');
-const said = await telegramSends('Call the plumber tomorrow at 9am');
-if (!said.text.startsWith('Added to Inbox: Call the plumber\nDue ')) fail(`bot said: ${said.text}`);
+await telegramSends('Call the plumber tomorrow at 9am');
 await page.waitForSelector('.task-title:text-is("Call the plumber")', { timeout: 15000 });
 await page.click('.task-title:text-is("Call the plumber")');
 await page.waitForSelector('.detail');
@@ -84,7 +84,10 @@ await page.click('.account');
 page.once('dialog', (d) => d.accept());
 await page.click('.telegram >> text=Unlink');
 await page.waitForSelector('.telegram >> text=Link Telegram');
-if (!/not linked/.test((await telegramSends('After unlinking')).text)) fail('still linked');
+await page.keyboard.press('Escape');
+await telegramSends('After unlinking');
+await page.waitForTimeout(3000);
+if (await page.locator('.task-title:text-is("After unlinking")').count()) fail('still linked');
 step('unlinking stops it');
 
 await browser.close();

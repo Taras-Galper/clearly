@@ -237,8 +237,19 @@ function secretOk(header, secret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Answer Telegram in the webhook response itself: no extra call needed. */
-const reply = (res, chatId, text) => res.json({ method: 'sendMessage', chat_id: chatId, text, disable_web_page_preview: true });
+/**
+ * Answers with a sendMessage call of its own. A reply put in the webhook's
+ * response body is dropped silently when anything on the way changes the
+ * response, and nothing reports it; a call of our own fails loudly instead.
+ */
+async function reply(res, chatId, text, token) {
+  try {
+    await callTelegram('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true } }, token);
+  } catch (err) {
+    console.error('Telegram: could not send a reply:', err.message);
+  }
+  res.json({});
+}
 
 /**
  * Checks shared by both kinds of bot. Returns the message to handle, or null
@@ -284,15 +295,15 @@ telegramRouter.post('/webhook', async (req, res) => {
   const text = String(msg.text ?? msg.caption ?? '');
 
   const start = /^\/start(?:@\w+)?(?:\s+([\w-]{1,64}))?\s*$/.exec(text);
-  if (start) return reply(res, chatId, await link(from, chatId, start[1]));
+  if (start) return reply(res, chatId, await link(from, chatId, start[1]), settings.token);
 
   const [acct] = await pool.query('SELECT user_id, tz FROM telegram_accounts WHERE telegram_id = ?', [String(from.id)]);
-  if (!acct.length) return reply(res, chatId, 'This chat is not linked yet. In Clearly, open Settings → Telegram → Link Telegram.');
-  if (/^\/(help)(?:@\w+)?\s*$/.test(text)) return reply(res, chatId, 'Send or forward me anything and it becomes a task in your Clearly Inbox.');
+  if (!acct.length) return reply(res, chatId, 'This chat is not linked yet. In Clearly, open Settings → Telegram → Link Telegram.', settings.token);
+  if (/^\/(help)(?:@\w+)?\s*$/.test(text)) return reply(res, chatId, 'Send or forward me anything and it becomes a task in your Clearly Inbox.', settings.token);
 
   const result = await messageToTask(msg, acct[0].user_id, acct[0].tz, settings.token);
   if (!result) return res.json({});
-  return reply(res, chatId, result);
+  return reply(res, chatId, result, settings.token);
 });
 
 // Messages to an account's own bot: from its allowed people straight to that account's Inbox.
@@ -306,11 +317,11 @@ telegramRouter.post('/hook/:id', async (req, res) => {
   const chatId = msg.chat.id;
   const text = String(msg.text ?? msg.caption ?? '');
   if (/^\/(start|help)(?:@\w+)?(?:\s.*)?$/.test(text)) {
-    return reply(res, chatId, 'Connected to Clearly. Send or forward me anything and it becomes a task in your Inbox.');
+    return reply(res, chatId, 'Connected to Clearly. Send or forward me anything and it becomes a task in your Inbox.', bot.token);
   }
   const result = await messageToTask(msg, bot.user_id, bot.tz, bot.token);
   if (!result) return res.json({});
-  return reply(res, chatId, result);
+  return reply(res, chatId, result, bot.token);
 });
 
 async function link(from, chatId, code) {
