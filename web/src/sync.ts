@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { deviceName } from './devicename';
 import { db, getMeta, setMeta, type Attachment } from './db';
 import { disablePush } from './push';
 
@@ -142,7 +143,7 @@ export async function checkServer(): Promise<{ ok: boolean; mail: string | null 
 async function startSession(path: string, body: object) {
   const res = await api<Session>(path, {
     method: 'POST',
-    body: JSON.stringify({ ...body, device: navigator.userAgent.slice(0, 100) }),
+    body: JSON.stringify({ ...body, device: deviceName(navigator.userAgent) }),
   });
   localStorage.setItem(SESSION_KEY, JSON.stringify(res));
   set({ session: res, status: 'syncing', message: '' });
@@ -154,6 +155,19 @@ async function startSession(path: string, body: object) {
 export const signIn = (email: string, password: string) => startSession('/auth/login', { email, password });
 export const register = (email: string, password: string, name: string) =>
   startSession('/auth/register', { email, password, name });
+
+export interface DeviceSession {
+  id: string;
+  device: string;
+  createdAt: number;
+  lastUsedAt: number;
+  current: boolean;
+}
+export const listSessions = async () => (await api<{ sessions: DeviceSession[] }>('/auth/sessions')).sessions;
+export const signOutSession = (id: string) => api(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const signOutOthers = () => api<{ signedOut: number }>('/auth/sessions/sign-out-others', { method: 'POST' });
+export const changePassword = (current: string, next: string) =>
+  api<{ signedOut: number }>('/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) });
 
 /** Sign out and remove this account's data from this device. */
 export async function signOut() {

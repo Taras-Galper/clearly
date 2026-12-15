@@ -17,6 +17,7 @@ import { Icon } from './Icon';
 import { ComputersSettings } from './Computers';
 import { NotificationsSetting } from './Notifications';
 import { TelegramSettings } from './Telegram';
+import { DevicesSettings } from './Security';
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 let deferredInstall: InstallPrompt | null = null;
@@ -213,6 +214,8 @@ function SignedIn() {
       <TelegramSettings />
 
       <ComputersSettings />
+
+      <DevicesSettings />
 
       <button
         className="secondary danger"

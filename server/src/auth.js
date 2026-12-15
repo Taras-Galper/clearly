@@ -139,6 +139,67 @@ authRouter.get('/me', requireAuth, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
+// --- devices and password (Settings → Account) --------------------------------
+
+// A session's public id: derived from its token hash, so it can't be used to sign in.
+const sessionId = (tokenHash) => sha256(`session:${tokenHash}`).slice(0, 24);
+
+/** The devices signed in to this account, most recently used first. */
+authRouter.get('/sessions', requireAuth, async (req, res) => {
+  const [rows] = await pool.query(
+    'SELECT token_hash, device, created_at, last_used_at FROM sessions WHERE user_id = ? AND last_used_at > ? ORDER BY last_used_at DESC',
+    [req.user.id, Date.now() - SESSION_IDLE_MS],
+  );
+  res.json({
+    sessions: rows.map((r) => ({
+      id: sessionId(r.token_hash),
+      device: r.device,
+      createdAt: Number(r.created_at),
+      lastUsedAt: Number(r.last_used_at),
+      current: r.token_hash === req.tokenHash,
+    })),
+  });
+});
+
+/** Signs out one other device. */
+authRouter.delete('/sessions/:id', requireAuth, async (req, res) => {
+  const [rows] = await pool.query('SELECT token_hash FROM sessions WHERE user_id = ?', [req.user.id]);
+  const hit = rows.find((r) => sessionId(r.token_hash) === req.params.id);
+  if (!hit) return res.status(404).json({ error: 'That device is already signed out' });
+  if (hit.token_hash === req.tokenHash) return res.status(400).json({ error: 'Use Sign out for this device' });
+  await pool.query('DELETE FROM sessions WHERE token_hash = ? AND user_id = ?', [hit.token_hash, req.user.id]);
+  res.json({ ok: true });
+});
+
+/** Signs out every device but this one. */
+authRouter.post('/sessions/sign-out-others', requireAuth, async (req, res) => {
+  const [r] = await pool.query('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [req.user.id, req.tokenHash]);
+  res.json({ signedOut: r.affectedRows });
+});
+
+const passwordChange = z.object({
+  current: z.string().min(1, 'Enter your current password').max(200),
+  next: z.string().min(8, 'Use at least 8 characters for the new password').max(200),
+});
+const passwordTries = limiter(15 * 60_000, 10);
+
+/** Changes the password; every other device is signed out. */
+authRouter.post('/password', requireAuth, async (req, res) => {
+  const parsed = passwordChange.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+  if (passwordTries(req.user.id)) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
+  const { current, next } = parsed.data;
+  if (!(await bcrypt.compare(current, req.user.password_hash))) {
+    return res.status(403).json({ error: 'Your current password is not right' });
+  }
+  if (current === next) return res.status(400).json({ error: 'The new password is the same as the current one' });
+  const hash = await bcrypt.hash(next, BCRYPT_ROUNDS);
+  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, req.user.id]);
+  const [r] = await pool.query('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [req.user.id, req.tokenHash]);
+  passwordTries.reset(req.user.id);
+  res.json({ ok: true, signedOut: r.affectedRows });
+});
+
 /** Issue a new private email-to-task code; the old address stops working. */
 authRouter.post('/inbox-code', requireAuth, async (req, res) => {
   const code = newInboxCode();

@@ -14,6 +14,10 @@ What protects Clearly, from the review of 14 December 2026, and what is still op
   header, never in cookies, so cross-site request forgery doesn't apply. The
   server stores only their SHA-256.
 - Sessions unused for 180 days (`SESSION_IDLE_DAYS`) are signed out.
+- Settings → Signed-in devices lists each device (by a name it reports, such
+  as "Chrome on Windows") and signs out one or all others. Changing the
+  password needs the current one (10 tries per 15 minutes) and signs out every
+  other device.
 - Rate limits, all per address:
   - sign-in: 20 tries per address and email, and 100 per address, every 15 minutes;
   - sign-up: 10 accounts per hour (`REGISTER_PER_HOUR`);
@@ -102,9 +106,9 @@ What protects Clearly, from the review of 14 December 2026, and what is still op
 3. **Session keys are kept in the browser's localStorage.** The strict Content
    Security Policy is the main defence against a script stealing them.
    HttpOnly cookies would also need CSRF protection, and so a larger change.
-4. **"Sign out everywhere" and changing your password** don't exist yet. Until
-   they do, a lost device is signed out by deleting its session in the
-   database.
+4. **No "forgot password" yet.** It needs email sending, which waits on email
+   activation for taftaras.com. A signed-in person can change their password
+   and sign out other devices in Settings.
 5. **Prompts to PC AI tools.** Notes can contain text from forwarded email or
    from people a list is shared with. That text is labelled as information,
    but an AI tool can still be misled by it. Keep each tool's own permissions

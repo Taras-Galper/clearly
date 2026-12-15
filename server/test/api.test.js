@@ -55,6 +55,56 @@ test('register, login, me, logout', async () => {
   assert.equal((await call('GET', '/auth/me', { token: login.data.token })).status, 401);
 });
 
+test('devices: list, sign out one or all others; change password', async () => {
+  const addr = email();
+  const login = (password = 'password123', device = 'Phone') =>
+    call('POST', '/auth/login', { body: { email: addr, password, device } });
+  const laptop = (await call('POST', '/auth/register', { body: { email: addr, password: 'password123', device: 'Laptop' } })).data.token;
+  const phone = (await login()).data.token;
+  const tablet = (await login('password123', 'Tablet')).data.token;
+  const other = await signUp();
+
+  const list = await call('GET', '/auth/sessions', { token: laptop });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.data.sessions.map((s) => s.device).sort(), ['Laptop', 'Phone', 'Tablet']);
+  assert.deepEqual(list.data.sessions.filter((s) => s.current).map((s) => s.device), ['Laptop']);
+  assert.ok(list.data.sessions.every((s) => /^[0-9a-f]{24}$/.test(s.id)));
+  assert.ok(!JSON.stringify(list.data).includes(phone), 'no tokens');
+  assert.equal((await call('GET', '/auth/sessions', { token: other.token })).data.sessions.length, 1, 'only your own devices');
+
+  // Signing out one device.
+  const phoneId = list.data.sessions.find((s) => s.device === 'Phone').id;
+  const laptopId = list.data.sessions.find((s) => s.current).id;
+  assert.equal((await call('DELETE', `/auth/sessions/${phoneId}`, { token: other.token })).status, 404, "not someone else's");
+  assert.equal((await call('DELETE', `/auth/sessions/${laptopId}`, { token: laptop })).status, 400, 'not this one');
+  assert.equal((await call('DELETE', `/auth/sessions/${phoneId}`, { token: laptop })).status, 200);
+  assert.equal((await call('GET', '/auth/me', { token: phone })).status, 401);
+  assert.equal((await call('GET', '/auth/me', { token: tablet })).status, 200);
+
+  // Signing out all the others.
+  await login('password123', 'Phone again');
+  const others = await call('POST', '/auth/sessions/sign-out-others', { token: laptop });
+  assert.equal(others.data.signedOut, 2);
+  assert.equal((await call('GET', '/auth/me', { token: tablet })).status, 401);
+  assert.equal((await call('GET', '/auth/me', { token: laptop })).status, 200);
+  assert.equal((await call('GET', '/auth/me', { token: other.token })).status, 200, "other accounts aren't touched");
+
+  // Changing the password needs the current one, and signs out the other devices.
+  const phone2 = (await login()).data.token;
+  const change = (body) => call('POST', '/auth/password', { token: laptop, body });
+  assert.equal((await change({ current: 'wrongpass1', next: 'newpassword1' })).status, 403);
+  assert.equal((await change({ current: 'password123', next: 'short' })).status, 400);
+  assert.equal((await change({ current: 'password123', next: 'password123' })).status, 400);
+  assert.equal((await call('POST', '/auth/password', { body: { current: 'password123', next: 'newpassword1' } })).status, 401);
+  const ok = await change({ current: 'password123', next: 'newpassword1' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.signedOut, 1);
+  assert.equal((await call('GET', '/auth/me', { token: phone2 })).status, 401);
+  assert.equal((await call('GET', '/auth/me', { token: laptop })).status, 200, 'this device stays signed in');
+  assert.equal((await login()).status, 401, 'the old password stops working');
+  assert.equal((await login('newpassword1')).status, 200);
+});
+
 test('sync: push, pull, last-write-wins, deletes, isolation', async () => {
   const a = await signUp();
   const listId = crypto.randomUUID();

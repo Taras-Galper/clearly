@@ -636,3 +636,8 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 .telegram .tg-warn { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #e8a33d 16%, transparent); font-size: 13px; }
 .telegram .tg-warn .link-btn { display: inline; padding: 0; }
+.device-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.device-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.device-list .link-btn { flex: none; }
+.pw-form { margin-top: 8px; }
+.pw-form .row-btns { display: flex; align-items: center; gap: 12px; }
