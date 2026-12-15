@@ -135,6 +135,35 @@ step('moving a card on the phone shows up live on the desktop');
 await b.waitForTimeout(500);
 await b.screenshot({ path: path.join(OUT, 'board-phone-dark.png') });
 
+// Touch: press-and-hold a card and drag it with a finger (native drag ignores
+// touch). Reorder within "Doing", which has three known cards, top to bottom.
+await a.keyboard.press('Escape');
+const doingCol = column(a, 'Doing');
+const before = (await doingCol.locator('.card-title').allInnerTexts()).map((t) => t.trim());
+const lastText = before[before.length - 1];
+const fromBox = await doingCol.locator('.card[data-card]').last().boundingBox();
+const topBox = await doingCol.locator('.card[data-card]').first().boundingBox();
+const from = { x: fromBox.x + fromBox.width / 2, y: fromBox.y + fromBox.height / 2 };
+const to = { x: topBox.x + topBox.width / 2, y: topBox.y + 2 };
+await a.evaluate(async ({ from, to }) => {
+  const el = document.elementFromPoint(from.x, from.y).closest('.card');
+  const ev = (t, type, x, y) => t.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: true }));
+  ev(el, 'pointerdown', from.x, from.y);
+  await new Promise((r) => setTimeout(r, 260)); // long-press picks the card up
+  if (!document.body.classList.contains('board-dragging')) throw new Error('touch long-press did not start a drag');
+  for (let i = 1; i <= 14; i++) { ev(window, 'pointermove', from.x + ((to.x - from.x) * i) / 14, from.y + ((to.y - from.y) * i) / 14); await new Promise((r) => setTimeout(r, 10)); }
+  ev(window, 'pointerup', to.x, to.y);
+}, { from, to });
+await a.waitForFunction(
+  (want) => {
+    const col = [...document.querySelectorAll('.column')].find((c) => c.querySelector('.column-title')?.textContent === 'Doing');
+    return col?.querySelector('.card .card-title')?.textContent === want;
+  },
+  lastText,
+  { timeout: 10000 },
+);
+step('a card can be dragged and reordered by touch');
+
 await a.click('.card-title:text-is("Pick tiles")');
 await a.waitForTimeout(600);
 await a.screenshot({ path: path.join(OUT, 'board-detail.png') });

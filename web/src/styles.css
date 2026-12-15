@@ -348,6 +348,7 @@ input, select, textarea { font: inherit; color: inherit; }
 
 .board {
   flex: 1; min-height: 0;
+  touch-action: pan-x;
   display: flex; align-items: flex-start; gap: 14px;
   overflow-x: auto; overflow-y: hidden;
   padding: 6px 28px 24px;
@@ -368,7 +369,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .column.dragging { opacity: 0.35; transform: scale(0.98); }
 .column-drop { flex: none; width: 6px; align-self: stretch; border-radius: 3px; background: var(--accent); opacity: 0.6; animation: fade-in 0.15s; }
 
-.column-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; cursor: grab; }
+.column-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .column-head:active { cursor: grabbing; }
 .column-title { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.005em; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .column-title-input { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; background: var(--panel); outline: none; }
@@ -376,12 +377,14 @@ input, select, textarea { font: inherit; color: inherit; }
 
 .cards {
   list-style: none; margin: 0; padding: 4px 8px 4px;
+  touch-action: pan-y;
   display: flex; flex-direction: column; gap: 8px;
   overflow-y: auto; min-height: 8px; position: relative;
   scrollbar-width: thin;
 }
 .card {
   flex: none; /* a long column scrolls; its cards never squeeze */
+  touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   background: var(--panel); border-radius: 10px; overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   box-shadow: 0 1px 1px rgba(20, 30, 30, 0.05), 0 1px 3px rgba(20, 30, 30, 0.04);
@@ -644,3 +647,18 @@ input, select, textarea { font: inherit; color: inherit; }
 .repeat-mark { display: inline-flex; margin-left: 3px; opacity: .8; }
 .repeat-hint { font-size: 12px; }
 .chip.repeat-chip { white-space: nowrap; }
+
+/* Pointer drag-and-drop (mouse + touch): a floating copy follows the pointer. */
+.drag-ghost {
+  position: fixed; z-index: 1000; pointer-events: none; margin: 0;
+  opacity: 0.95; transform: rotate(1.5deg) scale(1.02);
+  box-shadow: 0 12px 32px rgba(20, 30, 30, 0.28);
+  border-radius: 10px;
+}
+.drag-ghost.card, .drag-ghost .card { animation: none; }
+.drag-ghost.column { opacity: 0.92; }
+body.board-dragging { cursor: grabbing; }
+body.board-dragging * { cursor: grabbing !important; }
+/* While a drag is on, nothing else scrolls or selects under the finger. */
+body.board-dragging .board, body.board-dragging .cards, body.board-dragging .card, body.board-dragging .column { touch-action: none; }
+body.board-dragging { -webkit-user-select: none; user-select: none; }

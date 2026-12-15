@@ -12,15 +12,13 @@ import {
   updateTask,
 } from '../model';
 import { parseQuickAdd } from '../quickadd';
+import { useBoardDrag } from '../boardDrag';
 import { repeatLabel } from '../repeat';
 import { orderForPreview } from '../previews';
 import { CardCover, showFiles } from './Preview';
 import { celebrate } from '../celebrate';
 import { formatDue, today } from '../dates';
 import { Icon } from './Icon';
-
-const CARD = 'application/x-clearly-card';
-const COLUMN = 'application/x-clearly-column';
 
 interface CardInfo {
   subtasks: { done: number; total: number };
@@ -75,18 +73,7 @@ export function BoardView(props: {
     return by;
   }, [sections, tasks]);
 
-  const [dragCard, setDragCard] = useState<string | null>(null);
-  const [dragColumn, setDragColumn] = useState<string | null>(null);
-  const [cardDrop, setCardDrop] = useState<{ sectionId: string; index: number } | null>(null);
-  const [columnDrop, setColumnDrop] = useState<number | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
-
-  const endDrag = () => {
-    setDragCard(null);
-    setDragColumn(null);
-    setCardDrop(null);
-    setColumnDrop(null);
-  };
 
   const dropCard = (sectionId: string, index: number, id: string) => {
     const cards = (columns.get(sectionId) ?? []).filter((c) => c.id !== id);
@@ -99,35 +86,14 @@ export function BoardView(props: {
     void updateSection(id, { position: between(rest[index - 1]?.position, rest[index]?.position) });
   };
 
-  // Which column slot the pointer is over, for reordering columns.
-  const columnIndexAt = (x: number) => {
-    const cols = [...(boardRef.current?.querySelectorAll<HTMLElement>('.column:not(.dragging)') ?? [])];
-    const i = cols.findIndex((c) => {
-      const r = c.getBoundingClientRect();
-      return x < r.left + r.width / 2;
-    });
-    return i < 0 ? cols.length : i;
-  };
+  const drag = useBoardDrag(boardRef, { card: dropCard, column: dropColumn });
 
   // Draw nothing until the columns are read: on phones the board snaps to a
   // column, and an "Add column"-only first frame would keep it snapped there.
   if (!loaded) return <div className="board" />;
 
   return (
-    <div
-      className="board"
-      ref={boardRef}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(COLUMN)) return;
-        e.preventDefault();
-        setColumnDrop(columnIndexAt(e.clientX));
-      }}
-      onDrop={(e) => {
-        const id = e.dataTransfer.getData(COLUMN);
-        if (id) dropColumn(columnIndexAt(e.clientX), id);
-        endDrag();
-      }}
-    >
+    <div className="board" ref={boardRef}>
       {sections.map((section, i) => (
         <Column
           key={section.id}
@@ -137,23 +103,24 @@ export function BoardView(props: {
           canDelete={sections.length > 1}
           selected={selected}
           onSelect={onSelect}
-          dragCard={dragCard}
-          dragging={dragColumn === section.id}
-          dropBefore={columnDrop === i && dragColumn !== null}
-          dropIndex={cardDrop?.sectionId === section.id ? cardDrop.index : null}
-          onCardDragStart={setDragCard}
-          onColumnDragStart={() => setDragColumn(section.id)}
-          onCardOver={(index) => setCardDrop({ sectionId: section.id, index })}
-          onCardDrop={(index, id) => {
-            dropCard(section.id, index, id);
-            endDrag();
-          }}
-          onDragEnd={endDrag}
+          dragCard={drag.cardId}
+          dragging={drag.columnId === section.id}
+          dropBefore={drag.columnDrop === i && drag.columnId !== null}
+          dropIndex={drag.cardDrop?.sectionId === section.id ? drag.cardDrop.index : null}
+          onCardPointerDown={drag.startCard}
+          onColumnPointerDown={(e) => drag.startColumn(e, section.id)}
           listId={list.id}
         />
       ))}
-      {columnDrop === sections.length && dragColumn && <div className="column-drop" />}
+      {drag.columnDrop === sections.length && drag.columnId && <div className="column-drop" />}
       <AddColumn listId={list.id} />
+      {drag.ghost && (
+        <div
+          className="drag-ghost"
+          style={{ left: drag.ghost.x, top: drag.ghost.y, width: drag.ghost.w }}
+          dangerouslySetInnerHTML={{ __html: drag.ghost.html }}
+        />
+      )}
     </div>
   );
 }
@@ -169,11 +136,8 @@ function Column(props: {
   dragging: boolean;
   dropBefore: boolean;
   dropIndex: number | null;
-  onCardDragStart: (id: string) => void;
-  onColumnDragStart: () => void;
-  onCardOver: (index: number) => void;
-  onCardDrop: (index: number, id: string) => void;
-  onDragEnd: () => void;
+  onCardPointerDown: (e: React.PointerEvent, id: string) => void;
+  onColumnPointerDown: (e: React.PointerEvent) => void;
   listId: string;
 }) {
   const { section, cards, info, canDelete, selected, onSelect, dragCard, dropIndex } = props;
@@ -183,46 +147,17 @@ function Column(props: {
   const listRef = useRef<HTMLUListElement>(null);
   const open = cards.filter((c) => !c.done).length;
 
-  // Card slot under the pointer, ignoring the card being dragged.
-  const indexAt = (y: number) => {
-    const els = [...(listRef.current?.querySelectorAll<HTMLElement>('.card:not(.dragging)') ?? [])];
-    const i = els.findIndex((el) => {
-      const r = el.getBoundingClientRect();
-      return y < r.top + r.height / 2;
-    });
-    return i < 0 ? els.length : i;
-  };
-
 
   return (
     <>
       {props.dropBefore && <div className="column-drop" />}
-      <section
-        className={`column ${props.dragging ? 'dragging' : ''}`}
-        onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(CARD)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          e.dataTransfer.dropEffect = 'move';
-          props.onCardOver(indexAt(e.clientY));
-        }}
-        onDrop={(e) => {
-          const id = e.dataTransfer.getData(CARD);
-          if (!id) return;
-          e.preventDefault();
-          e.stopPropagation();
-          props.onCardDrop(indexAt(e.clientY), id);
-        }}
-      >
+      <section className={`column ${props.dragging ? 'dragging' : ''}`} data-col={section.id}>
         <header
           className="column-head"
-          draggable={!renaming}
-          onDragStart={(e) => {
-            e.dataTransfer.setData(COLUMN, section.id);
-            e.dataTransfer.effectAllowed = 'move';
-            props.onColumnDragStart();
+          onPointerDown={(e) => {
+            if (renaming || (e.target as HTMLElement).closest('input,button')) return;
+            props.onColumnPointerDown(e);
           }}
-          onDragEnd={props.onDragEnd}
         >
           {renaming ? (
             <input
@@ -288,13 +223,7 @@ function Column(props: {
                   selected={selected === card.id}
                   dragging={isDragged}
                   onSelect={() => onSelect(card.id)}
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData(CARD, card.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    // Let the browser take its drag image before the card collapses.
-                    requestAnimationFrame(() => props.onCardDragStart(card.id));
-                  }}
-                  onDragEnd={props.onDragEnd}
+                  onPointerDown={(e) => props.onCardPointerDown(e, card.id)}
                 />,
               );
             }
@@ -326,8 +255,7 @@ function Card(props: {
   selected: boolean;
   dragging: boolean;
   onSelect: () => void;
-  onDragStart: (e: React.DragEvent) => void;
-  onDragEnd: () => void;
+  onPointerDown: (e: React.PointerEvent) => void;
 }) {
   const { task, info, selected, dragging } = props;
   const t = today();
@@ -349,9 +277,8 @@ function Card(props: {
   return (
     <li
       className={`card ${task.done ? 'done' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
-      draggable
-      onDragStart={props.onDragStart}
-      onDragEnd={props.onDragEnd}
+      data-card={task.id}
+      onPointerDown={props.onPointerDown}
     >
       <CardCover files={files} onOpen={(i) => showFiles(files, i)} />
       <div className="card-body">
