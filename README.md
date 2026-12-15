@@ -60,6 +60,7 @@ SHARE_SQL_CMD="mysql clearly_test -e" node web/e2e/two-people.mjs  # two people 
 FIXTURES=/path/to/samples node web/e2e/previews.mjs  # file previews (folder with plumber-quote.pdf, kitchen-plan.dxf, specs.docx)
 node web/e2e/computers.mjs                          # AI on your computers: pair, send, answer, unpair
 node web/e2e/notifications.mjs                      # notifications (server started with VAPID_* keys)
+TELEGRAM_BOT_TOKEN=... TELEGRAM_TEST_USER=... node web/e2e/telegram.mjs  # Telegram bot (same made-up values as the server)
 ```
 
 ## AI on your computers
@@ -73,6 +74,12 @@ on the task. On each PC, a small helper connects out to the server; see
 Reminders for tasks coming due, on Android, iPhone (added to the Home Screen)
 and computers. Switched on per device in Settings. The server needs its own
 keys and a cron job; see [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md).
+
+## Telegram
+
+Send or forward anything to Clearly's Telegram bot, including WhatsApp shares,
+and it becomes a task in your Inbox, with a due date when the text names one.
+See [`docs/TELEGRAM.md`](docs/TELEGRAM.md).
 
 ## Security
 

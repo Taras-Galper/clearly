@@ -42,7 +42,7 @@ function useComputers(enabled: boolean) {
   return { computers, error, reload: load };
 }
 
-function CopyRow({ text }: { text: string }) {
+export function CopyRow({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="copy-row">

@@ -191,6 +191,32 @@ SCHEMA.push(
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 );
 
+// Telegram bot (telegram.js): linked Telegram users, one-time link codes, and
+// albums (several photos sent together) being gathered onto one task.
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS telegram_accounts (
+    telegram_id VARCHAR(20) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    chat_id VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL DEFAULT '',
+    tz VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    created_at BIGINT NOT NULL,
+    KEY ix_telegram_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS telegram_link_codes (
+    code_hash CHAR(64) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    tz VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    expires_at BIGINT NOT NULL,
+    KEY ix_tlc_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS telegram_groups (
+    group_key CHAR(64) NOT NULL PRIMARY KEY,
+    task_id CHAR(36) NOT NULL,
+    created_at BIGINT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+);
+
 export const SYNCED_TABLES = ['lists', 'sections', 'tasks', 'attachments'];
 
 // Columns added after the first release: [table, column, definition].

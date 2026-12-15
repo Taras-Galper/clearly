@@ -148,7 +148,11 @@ the Hostinger plan (Node.js + MySQL).
       failed deliveries are retried for a while and shown in Settings.
     - The web clipper (item 9) and the chat bots (item 12) use this same API.
       It also leaves room for Zapier, Make or IFTTT connectors later.
-12. **Text yourself a task** from Telegram:
+12. **Text yourself a task** from Telegram (**built**, see
+    [TELEGRAM.md](TELEGRAM.md): messages, forwards and WhatsApp shares become
+    Inbox tasks with due dates from the text, and photos and files are
+    attached. It is locked to the Telegram users in `TELEGRAM_ALLOWED_USERS`.
+    Still to do: `#list` and `!`, and commands such as "today"):
     - A Clearly bot on Telegram. You link your account once with a one-time
       code from Settings. After that, any message you send it becomes a task
       in your Inbox, with the same quick-add parsing as the app (dates,

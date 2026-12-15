@@ -24,6 +24,7 @@ const PATHS: Record<string, string> = {
   chevron: 'M9 5l7 7-7 7',
   computer: 'M4 5h16v11H4zM9 20h6M12 16v4',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  send: 'M20 4L3 11l6 2.5L20 4zM20 4l-6.5 16-4.5-6.5',
 };
 
 export function Icon({ name, size = 18, filled = false }: { name: keyof typeof PATHS | string; size?: number; filled?: boolean }) {
