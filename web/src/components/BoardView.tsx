@@ -100,6 +100,7 @@ export function BoardView(props: {
           section={section}
           cards={columns.get(section.id) ?? []}
           info={info}
+          index={i}
           canDelete={sections.length > 1}
           selected={selected}
           onSelect={onSelect}
@@ -127,6 +128,7 @@ export function BoardView(props: {
 
 function Column(props: {
   section: Section;
+  index: number;
   cards: Task[];
   info: Map<string, CardInfo>;
   canDelete: boolean;
@@ -143,7 +145,7 @@ function Column(props: {
   const { section, cards, info, canDelete, selected, onSelect, dragCard, dropIndex } = props;
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<false | 'top' | 'bottom'>(false);
   const listRef = useRef<HTMLUListElement>(null);
   const open = cards.filter((c) => !c.done).length;
 
@@ -151,7 +153,11 @@ function Column(props: {
   return (
     <>
       {props.dropBefore && <div className="column-drop" />}
-      <section className={`column ${props.dragging ? 'dragging' : ''}`} data-col={section.id}>
+      <section
+        className={`column ${props.dragging ? 'dragging' : ''}`}
+        data-col={section.id}
+        style={{ '--col': columnTone(section.title, props.index) } as React.CSSProperties}
+      >
         <header
           className="column-head"
           onPointerDown={(e) => {
@@ -159,6 +165,7 @@ function Column(props: {
             props.onColumnPointerDown(e);
           }}
         >
+          <span className="column-dot" aria-hidden="true" />
           {renaming ? (
             <input
               className="column-title-input"
@@ -179,7 +186,10 @@ function Column(props: {
               {section.title}
             </h2>
           )}
-          <span className="column-count">{open}</span>
+          <span className="column-count" title={`${open} open`}>{open}</span>
+          <button className="icon-btn subtle" aria-label={`Add a card to ${section.title}`} onClick={() => setAdding('top')}>
+            <Icon name="plus" size={16} />
+          </button>
           <div className="menu-anchor">
             <button className="icon-btn subtle" aria-label="Column options" onClick={() => setMenu(!menu)}>
               <Icon name="more" size={16} />
@@ -187,7 +197,7 @@ function Column(props: {
             {menu && (
               <Menu onClose={() => setMenu(false)}>
                 <button onClick={() => setRenaming(true)}>Rename</button>
-                <button onClick={() => setAdding(true)}>Add a card</button>
+                <button onClick={() => setAdding('bottom')}>Add a card</button>
                 {canDelete && (
                   <button
                     className="danger"
@@ -205,6 +215,15 @@ function Column(props: {
           </div>
         </header>
 
+        {adding === 'top' && (
+          <AddCard
+            listId={props.listId}
+            sectionId={section.id}
+            top
+            firstPosition={cards[0]?.position}
+            onDone={() => setAdding(false)}
+          />
+        )}
         <ul className="cards" ref={listRef}>
           {(() => {
             // The dragged card stays in the DOM (collapsed) so the drag keeps working;
@@ -232,7 +251,7 @@ function Column(props: {
           })()}
         </ul>
 
-        {adding ? (
+        {adding === 'bottom' ? (
           <AddCard
             listId={props.listId}
             sectionId={section.id}
@@ -240,7 +259,7 @@ function Column(props: {
             onDone={() => setAdding(false)}
           />
         ) : (
-          <button className="add-card" onClick={() => setAdding(true)}>
+          <button className="add-card" onClick={() => setAdding('bottom')}>
             <Icon name="plus" size={16} /> Add a card
           </button>
         )}
@@ -260,7 +279,7 @@ function Card(props: {
   const { task, info, selected, dragging } = props;
   const t = today();
   const files = info?.files ?? [];
-  const hasNotes = task.notes && task.notes.replace(/<[^>]+>/g, '').trim().length > 0;
+  const excerpt = useMemo(() => notesExcerpt(task.notes), [task.notes]);
   const due = task.dueDate
     ? task.done
       ? 'done'
@@ -308,8 +327,13 @@ function Card(props: {
           <Icon name="star" size={15} filled={task.starred} />
         </button>
       </div>
-      {(task.dueDate || hasNotes || files.length > 1 || (sub && sub.total > 0) || task.source === 'email') && (
-        <div className="card-badges" onClick={props.onSelect}>
+      {excerpt && (
+        <p className="card-excerpt" dir="auto" onClick={props.onSelect}>
+          {excerpt}
+        </p>
+      )}
+      {(task.dueDate || files.length > 1 || (sub && sub.total > 0) || task.source === 'email') && (
+        <div className="card-foot" onClick={props.onSelect}>
           {task.dueDate && (
             <span className={`badge due ${due}`}>
               <Icon name="calendar" size={12} />
@@ -321,32 +345,52 @@ function Card(props: {
               )}
             </span>
           )}
-          {sub && sub.total > 0 && (
-            <span className={`badge ${sub.done === sub.total ? 'complete' : ''}`}>
-              <CheckIcon />
-              {sub.done}/{sub.total}
-            </span>
-          )}
-          {files.length > 1 && (
-            <span className="badge">
-              <Icon name="clip" size={12} />
-              {files.length}
-            </span>
-          )}
-          {hasNotes && (
-            <span className="badge" title="Has notes">
-              <NotesIcon />
-            </span>
-          )}
-          {task.source === 'email' && (
-            <span className="badge" title="From email">
-              <Icon name="mail" size={12} />
+          <span className="card-meta">
+            {sub && sub.total > 0 && (
+              <span className={`meta ${sub.done === sub.total ? 'complete' : ''}`} title={`${sub.done} of ${sub.total} steps done`}>
+                <CheckIcon />
+                {sub.done}/{sub.total}
+              </span>
+            )}
+            {files.length > 1 && (
+              <span className="meta" title={`${files.length} files`}>
+                <Icon name="clip" size={12} />
+                {files.length}
+              </span>
+            )}
+            {task.source === 'email' && (
+              <span className="meta" title="From email">
+                <Icon name="mail" size={12} />
+              </span>
+            )}
+          </span>
+          {sub && sub.done > 0 && sub.done < sub.total && (
+            <span className="card-progress" aria-hidden="true">
+              <span style={{ width: `${(sub.done / sub.total) * 100}%` }} />
             </span>
           )}
         </div>
       )}
     </li>
   );
+}
+
+/** Plain text of a card's notes, for a two-line preview. */
+function notesExcerpt(html?: string | null) {
+  if (!html) return '';
+  const text = new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
+  return text.replace(/\s+/g, ' ').trim().slice(0, 220);
+}
+
+const TONES = ['#8a94a6', '#e0a526', '#3b82f6', '#8b5cf6', '#ec6a5e', '#14b8a6'];
+/** A column's status colour: from its name when it says what it is, else by place. */
+function columnTone(title: string, index: number) {
+  const t = title.toLowerCase();
+  if (/done|finish|complete|closed|shipped|סיים|בוצע/.test(t)) return '#2f9e62';
+  if (/doing|progress|active|wip|working|בתהליך/.test(t)) return '#3b82f6';
+  if (/review|test|qa|check|wait|block/.test(t)) return '#8b5cf6';
+  if (/to ?do|backlog|idea|later|next|לעשות/.test(t)) return '#8a94a6';
+  return TONES[index % TONES.length];
 }
 
 function addDaysISO(iso: string, n: number) {
@@ -361,20 +405,31 @@ const CheckIcon = () => (
     <path d="M8.5 12.5l2.5 2.5 4.5-5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
-const NotesIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-    <path d="M5 7h14M5 12h14M5 17h9" strokeLinecap="round" />
-  </svg>
-);
 
-function AddCard(props: { listId: string; sectionId: string; lastPosition?: number; onDone: () => void }) {
+function AddCard(props: {
+  listId: string;
+  sectionId: string;
+  lastPosition?: number;
+  /** Add above the first card instead of after the last. */
+  top?: boolean;
+  firstPosition?: number;
+  onDone: () => void;
+}) {
   const [text, setText] = useState('');
   const position = useRef(props.lastPosition);
+  const added = useRef<number | undefined>(undefined);
+  const firstPosition = useRef(props.firstPosition); // the first card when the form opened
   const submit = async () => {
     if (!text.trim()) return;
     const p = parseQuickAdd(text);
     setText(''); // clear first, so fast typing goes into the next card
-    position.current = position.current === undefined ? 0 : position.current + 1;
+    if (props.top) {
+      // Each new card goes under the one added before it, all above the old first card.
+      added.current = between(added.current, firstPosition.current);
+      position.current = added.current;
+    } else {
+      position.current = position.current === undefined ? 0 : position.current + 1;
+    }
     await createTask({
       title: p.title,
       listId: props.listId,
@@ -387,7 +442,7 @@ function AddCard(props: { listId: string; sectionId: string; lastPosition?: numb
     });
   };
   return (
-    <div className="add-card-form">
+    <div className={`add-card-form ${props.top ? 'top' : ''}`}>
       <textarea
         autoFocus
         rows={2}

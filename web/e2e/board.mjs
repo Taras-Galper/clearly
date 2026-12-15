@@ -141,6 +141,7 @@ await a.keyboard.press('Escape');
 const doingCol = column(a, 'Doing');
 const before = (await doingCol.locator('.card-title').allInnerTexts()).map((t) => t.trim());
 const lastText = before[before.length - 1];
+await doingCol.locator('.card[data-card]').last().scrollIntoViewIfNeeded();
 const fromBox = await doingCol.locator('.card[data-card]').last().boundingBox();
 const topBox = await doingCol.locator('.card[data-card]').first().boundingBox();
 const from = { x: fromBox.x + fromBox.width / 2, y: fromBox.y + fromBox.height / 2 };

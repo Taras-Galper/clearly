@@ -339,8 +339,7 @@ input, select, textarea { font: inherit; color: inherit; }
 
 .main.is-board {
   background:
-    radial-gradient(1200px 600px at 100% 0%, color-mix(in srgb, var(--list, var(--accent)) 16%, transparent), transparent 60%),
-    radial-gradient(900px 500px at 0% 100%, color-mix(in srgb, var(--star) 10%, transparent), transparent 60%),
+    radial-gradient(1100px 420px at 100% -10%, color-mix(in srgb, var(--list, var(--accent)) 8%, transparent), transparent 70%),
     var(--bg);
 }
 .view-switch { grid-template-columns: auto auto; padding: 3px; background: var(--panel); border: 1px solid var(--line); }
@@ -349,19 +348,19 @@ input, select, textarea { font: inherit; color: inherit; }
 .board {
   flex: 1; min-height: 0;
   touch-action: pan-x;
-  display: flex; align-items: flex-start; gap: 14px;
+  display: flex; align-items: stretch; gap: 16px;
   overflow-x: auto; overflow-y: hidden;
-  padding: 6px 28px 24px;
+  padding: 8px 28px 24px;
   scroll-padding: 28px;
   scrollbar-width: thin;
 }
+/* Columns are full-height lanes: a quiet tint, a coloured status dot, roomy cards. */
 .column {
-  flex: none; width: 284px; max-height: 100%;
+  --col: var(--muted);
+  flex: none; width: 296px; max-height: 100%;
   display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--side) 82%, transparent);
-  backdrop-filter: blur(10px);
-  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  border-radius: 14px;
+  background: color-mix(in srgb, var(--side) 62%, transparent);
+  border-radius: 16px;
   animation: column-in 0.28s var(--ease) both;
   transition: opacity 0.2s, transform 0.2s var(--ease);
 }
@@ -369,31 +368,39 @@ input, select, textarea { font: inherit; color: inherit; }
 .column.dragging { opacity: 0.35; transform: scale(0.98); }
 .column-drop { flex: none; width: 6px; align-self: stretch; border-radius: 3px; background: var(--accent); opacity: 0.6; animation: fade-in 0.15s; }
 
-.column-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 14px; cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.column-head { display: flex; align-items: center; gap: 6px; padding: 12px 8px 8px 14px; position: relative; cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .column-head:active { cursor: grabbing; }
+.column-head::after {
+  content: ''; position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--col), color-mix(in srgb, var(--col) 0%, transparent));
+  opacity: 0.55;
+}
+.column-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--col); box-shadow: 0 0 0 3px color-mix(in srgb, var(--col) 18%, transparent); margin-right: 2px; }
+.column-head .icon-btn { width: 28px; height: 28px; color: var(--muted); }
+.column-head .icon-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .column-title { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.005em; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .column-title-input { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; background: var(--panel); outline: none; }
-.column-count { font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+.column-count { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 999px; padding: 0 8px; line-height: 20px; font-variant-numeric: tabular-nums; margin-right: 2px; }
 
 .cards {
-  list-style: none; margin: 0; padding: 4px 8px 4px;
+  list-style: none; margin: 0; padding: 12px 10px 4px;
   touch-action: pan-y;
-  display: flex; flex-direction: column; gap: 8px;
+  display: flex; flex-direction: column; gap: 10px;
   overflow-y: auto; min-height: 8px; position: relative;
   scrollbar-width: thin;
 }
 .card {
   flex: none; /* a long column scrolls; its cards never squeeze */
   touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
-  background: var(--panel); border-radius: 10px; overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  box-shadow: 0 1px 1px rgba(20, 30, 30, 0.05), 0 1px 3px rgba(20, 30, 30, 0.04);
+  background: var(--panel); border-radius: 12px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  box-shadow: 0 1px 2px rgba(20, 30, 30, 0.04), 0 2px 8px rgba(20, 30, 30, 0.04);
   cursor: grab;
   transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease), border-color 0.16s;
   animation: card-in 0.22s var(--ease) both;
 }
 @keyframes card-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
-.card:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(20, 30, 30, 0.1); border-color: var(--line); }
+.card:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(20, 30, 30, 0.10); border-color: var(--line); }
 .card:active { cursor: grabbing; }
 .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 14px rgba(20, 30, 30, 0.1); }
 .card.dragging { position: absolute; visibility: hidden; pointer-events: none; }
@@ -405,8 +412,20 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 @keyframes drop-in { from { height: 0; opacity: 0; } }
 
-.card-body { display: flex; align-items: flex-start; gap: 0; padding: 9px 6px 9px 12px; }
-.card-title { flex: 1; min-width: 0; text-align: start; line-height: 1.38; overflow-wrap: anywhere; cursor: pointer; font-size: 14px; }
+.card-body { display: flex; align-items: flex-start; gap: 0; padding: 12px 8px 12px 14px; }
+.card-title { flex: 1; min-width: 0; text-align: start; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+.card.done .card-title { font-weight: 500; }
+.card-excerpt {
+  margin: -6px 14px 12px; font-size: 12.5px; line-height: 1.5; color: var(--muted); cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.card.done .card-excerpt { display: none; }
+.card-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px 14px; margin-top: -4px; cursor: pointer; }
+.card-meta { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.card-meta .meta { display: inline-flex; align-items: center; gap: 4px; }
+.card-meta .meta.complete { color: var(--green); }
+.card-progress { flex-basis: 100%; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 14%, transparent); overflow: hidden; }
+.card-progress span { display: block; height: 100%; border-radius: inherit; background: var(--col, var(--accent)); transition: width 0.3s var(--ease); }
 .card.done .card-title { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
 
 /* The check slides in on hover, like a quiet affordance; done cards keep it. */
@@ -426,7 +445,6 @@ input, select, textarea { font: inherit; color: inherit; }
 .card-star:hover { opacity: 1 !important; transform: scale(1.12); }
 .card-star.on { opacity: 1; color: var(--star); }
 
-.card-badges { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 9px 12px; margin-top: -3px; cursor: pointer; }
 .badge {
   display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550;
   color: var(--muted); padding: 2px 6px; border-radius: 6px; line-height: 1.3;
@@ -438,12 +456,13 @@ input, select, textarea { font: inherit; color: inherit; }
 .badge.due.done, .badge.complete { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
 
 .add-card {
-  display: flex; align-items: center; gap: 6px; margin: 4px 8px 8px; padding: 8px 8px;
-  border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 550;
+  display: flex; align-items: center; gap: 6px; margin: 4px 10px 10px; padding: 8px 8px;
+  border-radius: 10px; color: var(--muted); font-size: 13.5px; font-weight: 550;
   transition: background 0.15s, color 0.15s;
 }
 .add-card:hover { background: var(--hover); color: var(--text); }
-.add-card-form { padding: 4px 8px 10px; animation: fade-in 0.15s; }
+.add-card-form { padding: 4px 10px 10px; animation: fade-in 0.15s; }
+.add-card-form.top { padding: 12px 10px 0; }
 .add-card-form textarea {
   width: 100%; resize: none; border: 1px solid var(--accent); border-radius: 10px; padding: 9px 11px;
   background: var(--panel); outline: none; box-shadow: 0 4px 14px rgba(20, 30, 30, 0.08); line-height: 1.4;
@@ -451,13 +470,13 @@ input, select, textarea { font: inherit; color: inherit; }
 .add-card-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .primary.small { padding: 6px 12px; font-size: 13px; }
 .add-column {
-  flex: none; width: 284px; display: flex; align-items: center; gap: 8px; padding: 12px 14px;
-  border-radius: 14px; font-weight: 600; font-size: 14px; color: var(--muted);
+  flex: none; width: 296px; align-self: flex-start; display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+  border-radius: 16px; font-weight: 600; font-size: 14px; color: var(--muted);
   background: color-mix(in srgb, var(--side) 55%, transparent); border: 1.5px dashed var(--line);
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 .add-column:hover { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.add-column-form { padding: 10px; }
+.add-column-form { padding: 10px; align-self: flex-start; }
 .add-column-form input { width: 100%; border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; background: var(--panel); outline: none; }
 
 .menu-anchor { position: relative; }
