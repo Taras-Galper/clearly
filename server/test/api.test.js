@@ -129,7 +129,14 @@ test('sync: push, pull, last-write-wins, deletes, isolation', async () => {
   const task = push.data.changes.tasks.find((t) => t.id === taskId);
   assert.equal(task.notes, '<p>2%</p>', 'notes are sanitized');
   assert.equal(task.starred, true);
+  assert.equal(task.repeat, null, 'not repeating unless set');
   const cursors = push.data.cursors;
+
+  // How a task repeats syncs; anything but a known rule is refused.
+  const rep = await call('POST', '/sync', { token: a.token, body: { cursors, changes: { tasks: [{ id: taskId, repeat: '2w', clientMtime: t0 + 1 }] } } });
+  assert.equal(rep.data.changes.tasks.find((t) => t.id === taskId).repeat, '2w');
+  const bad = await call('POST', '/sync', { token: a.token, body: { cursors, changes: { tasks: [{ id: taskId, repeat: 'every', clientMtime: t0 + 2 }] } } });
+  assert.equal(bad.data.applied, 0);
 
   // Older write loses, newer write wins.
   await call('POST', '/sync', { token: a.token, body: { cursors, changes: { tasks: [{ id: taskId, title: 'Old', clientMtime: t0 - 1 }] } } });

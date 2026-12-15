@@ -265,6 +265,7 @@ const ADDED_COLUMNS = [
   ['attachments', 'has_thumb', 'TINYINT(1) NOT NULL DEFAULT 0'],
   // What Settings shows about an account's own bot: the last message turned
   // away (its sender's Telegram ID) and when one last got through.
+  ['tasks', 'repeat_rule', 'VARCHAR(4) NULL'],
   ['telegram_bots', 'stranger', 'VARCHAR(20) NULL'],
   ['telegram_bots', 'last_message_at', 'BIGINT NULL'],
   // user_id on synced rows means "created by"; space_id says who can see it.

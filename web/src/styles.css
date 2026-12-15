@@ -641,3 +641,6 @@ input, select, textarea { font: inherit; color: inherit; }
 .device-list .link-btn { flex: none; }
 .pw-form { margin-top: 8px; }
 .pw-form .row-btns { display: flex; align-items: center; gap: 12px; }
+.repeat-mark { display: inline-flex; margin-left: 3px; opacity: .8; }
+.repeat-hint { font-size: 12px; }
+.chip.repeat-chip { white-space: nowrap; }

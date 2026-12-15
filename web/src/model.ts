@@ -1,5 +1,6 @@
 import { db, INBOX, getMeta, type Attachment, type List, type Section, type Task } from './db';
 import { addDays, today } from './dates';
+import { nextDue } from './repeat';
 import { personalSpaceId, scheduleSync } from './sync';
 
 const now = () => Date.now();
@@ -166,6 +167,7 @@ export interface NewTask {
   dueTime?: string | null;
   starred?: boolean;
   notes?: string;
+  repeat?: string | null;
 }
 
 export async function createTask(input: NewTask): Promise<Task> {
@@ -183,6 +185,7 @@ export async function createTask(input: NewTask): Promise<Task> {
     starred: !!input.starred,
     dueDate: input.dueDate ?? null,
     dueTime: input.dueTime ?? null,
+    repeat: input.repeat ?? null,
     // New tasks go on top; subtasks go at the bottom.
     position: input.position ?? (input.parentId ? t : -t),
     archivedAt: null,
@@ -197,7 +200,7 @@ export async function createTask(input: NewTask): Promise<Task> {
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, 'title' | 'notes' | 'starred' | 'dueDate' | 'dueTime' | 'listId' | 'sectionId' | 'position' | 'archivedAt'>
+  Pick<Task, 'title' | 'notes' | 'starred' | 'dueDate' | 'dueTime' | 'repeat' | 'listId' | 'sectionId' | 'position' | 'archivedAt'>
 >;
 
 export async function updateTask(id: string, patch: TaskPatch) {
@@ -216,8 +219,43 @@ export async function updateTask(id: string, patch: TaskPatch) {
 }
 
 export async function setDone(id: string, done: boolean) {
-  await db.tasks.update(id, stamp({ done, doneAt: done ? now() : null, ...(done ? {} : { archivedAt: null }) }));
+  const task = await db.tasks.get(id);
+  if (done && task && !task.done && task.repeat && !task.parentId) {
+    await completeRepeating(task);
+  } else {
+    await db.tasks.update(id, stamp({ done, doneAt: done ? now() : null, ...(done ? {} : { archivedAt: null }) }));
+  }
   scheduleSync();
+}
+
+/**
+ * Completing a repeating task: it is done (and stops repeating), and its next
+ * one is made, due on the next date, with its subtasks unticked.
+ */
+async function completeRepeating(task: Task) {
+  const t = now();
+  const next: Task = {
+    ...task,
+    id: uuid(),
+    done: false,
+    doneAt: null,
+    archivedAt: null,
+    dueDate: nextDue(task.dueDate, task.repeat!, today()),
+    createdAt: t,
+    clientMtime: t,
+    deleted: false,
+    dirty: 1,
+  };
+  delete next.rev; // a new row: the server numbers it
+  await db.transaction('rw', [db.tasks], async () => {
+    await db.tasks.update(task.id, stamp({ done: true, doneAt: t, repeat: null }));
+    await db.tasks.add(next);
+    const subs = await db.tasks.where('parentId').equals(task.id).filter((s) => !s.deleted).toArray();
+    for (const { rev: _rev, ...s } of subs) {
+      await db.tasks.add({ ...s, id: uuid(), parentId: next.id, done: false, doneAt: null, createdAt: t, clientMtime: t, dirty: 1 });
+    }
+  });
+  return next;
 }
 
 async function deleteTaskRows(id: string) {

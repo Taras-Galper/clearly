@@ -1,11 +1,13 @@
 import * as chrono from 'chrono-node/en';
 import { toISODate } from './dates';
+import { findRepeat, firstDue, type RepeatRule } from './repeat';
 
 export interface QuickAdd {
   title: string;
   dueDate: string | null;
   dueTime: string | null;
   starred: boolean;
+  repeat: RepeatRule | null; // from "every week", "daily", "every monday"…
   listName: string | null; // from #Name; matched against lists by the caller
 }
 
@@ -14,6 +16,7 @@ export interface QuickAdd {
  * - a date or time anywhere ("tomorrow", "next mon", "dec 20", "at 5pm")
  * - "#List" files it into that list
  * - a standalone "!" stars it
+ * - "every day", "weekly", "every 2 weeks", "every monday" make it repeat
  */
 export function parseQuickAdd(input: string, ref: Date = new Date()): QuickAdd {
   let text = ` ${input} `;
@@ -30,6 +33,9 @@ export function parseQuickAdd(input: string, ref: Date = new Date()): QuickAdd {
     listName = tag[1].replace(/_/g, ' ');
     text = text.replace(tag[0], ' ');
   }
+
+  const rep = findRepeat(text);
+  text = rep.text;
 
   let dueDate: string | null = null;
   let dueTime: string | null = null;
@@ -57,6 +63,9 @@ export function parseQuickAdd(input: string, ref: Date = new Date()): QuickAdd {
     }
   }
 
+  // A repeating task needs a date to repeat from.
+  if (rep.rule && !dueDate) dueDate = firstDue(rep.rule, toISODate(ref));
+
   const title = text.replace(/\s+/g, ' ').trim();
-  return { title: title || input.trim(), dueDate, dueTime, starred, listName };
+  return { title: title || input.trim(), dueDate, dueTime, starred, repeat: rep.rule, listName };
 }

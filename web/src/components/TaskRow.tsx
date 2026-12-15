@@ -1,4 +1,5 @@
 import type { Attachment, List, Task } from '../db';
+import { repeatLabel } from '../repeat';
 import { INBOX } from '../db';
 import { formatDue, today } from '../dates';
 import { listColor, restoreFromArchive, setDone, updateTask } from '../model';
@@ -58,6 +59,11 @@ export function TaskRow(props: {
             <span className={`chip due ${overdue ? 'overdue' : task.dueDate === t ? 'today' : ''}`}>
               <Icon name="calendar" size={12} />
               {formatDue(task.dueDate, task.dueTime)}
+              {task.repeat && (
+                <span className="repeat-mark" title={repeatLabel(task.repeat)} aria-label={repeatLabel(task.repeat)}>
+                  <Icon name="repeat" size={12} />
+                </span>
+              )}
             </span>
           )}
           {extras.subtasks.total > 0 && (

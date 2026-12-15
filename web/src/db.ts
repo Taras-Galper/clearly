@@ -39,6 +39,7 @@ export interface Task extends Synced {
   starred: boolean;
   dueDate: string | null; // YYYY-MM-DD
   dueTime: string | null; // HH:MM
+  repeat?: string | null; // see repeat.ts: 'wd', '1d', '2w', '1m', '1y'…
   position: number;
   archivedAt: number | null;
   source?: string; // 'email' when created by email to task

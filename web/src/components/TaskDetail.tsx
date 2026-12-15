@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { REPEAT_CHOICES, firstDue, repeatLabel } from '../repeat';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, INBOX, type List, type Task } from '../db';
 import { createTask, deleteTask, restoreFromArchive, setDone, updateTask } from '../model';
@@ -131,6 +132,32 @@ export function TaskDetail(props: { task: Task; lists: List[]; allTasks: Task[];
             )}
           </div>
         </div>
+
+        {!task.parentId && (
+          <div className="field-row">
+            <Icon name="repeat" />
+            <select
+              aria-label="Repeat"
+              value={task.repeat ?? ''}
+              onChange={(e) => {
+                const rule = e.target.value || null;
+                // A repeating task needs a date to repeat from.
+                updateTask(task.id, { repeat: rule, ...(rule && !task.dueDate ? { dueDate: firstDue(rule, t) } : {}) });
+              }}
+            >
+              <option value="">Doesn’t repeat</option>
+              {REPEAT_CHOICES.map((c) => (
+                <option key={c.rule} value={c.rule}>
+                  {c.label}
+                </option>
+              ))}
+              {task.repeat && !REPEAT_CHOICES.some((c) => c.rule === task.repeat) && (
+                <option value={task.repeat}>{repeatLabel(task.repeat)}</option>
+              )}
+            </select>
+            {task.repeat && <span className="muted-text repeat-hint">When you complete it, the next one is added.</span>}
+          </div>
+        )}
 
         <div className="field-row">
           <Icon name="list" />

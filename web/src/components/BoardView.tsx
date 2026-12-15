@@ -12,6 +12,7 @@ import {
   updateTask,
 } from '../model';
 import { parseQuickAdd } from '../quickadd';
+import { repeatLabel } from '../repeat';
 import { orderForPreview } from '../previews';
 import { CardCover, showFiles } from './Preview';
 import { celebrate } from '../celebrate';
@@ -386,6 +387,11 @@ function Card(props: {
             <span className={`badge due ${due}`}>
               <Icon name="calendar" size={12} />
               {formatDue(task.dueDate, task.dueTime)}
+              {task.repeat && (
+                <span className="repeat-mark" title={repeatLabel(task.repeat)} aria-label={repeatLabel(task.repeat)}>
+                  <Icon name="repeat" size={12} />
+                </span>
+              )}
             </span>
           )}
           {sub && sub.total > 0 && (
@@ -449,6 +455,7 @@ function AddCard(props: { listId: string; sectionId: string; lastPosition?: numb
       position: position.current,
       dueDate: p.dueDate,
       dueTime: p.dueTime,
+      repeat: p.repeat,
       starred: p.starred,
     });
   };

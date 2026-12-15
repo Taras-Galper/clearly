@@ -58,6 +58,10 @@ the Hostinger plan (Node.js + MySQL).
      empty states, a small confetti burst when a task is completed, smooth
      transitions between views, and loading shimmers in place of blank
      boxes. Motion still turns off when the system asks for reduced motion.
+   - **Repeating tasks**: every day, weekday, week, 2 weeks, month or year,
+     picked in task details or typed in quick-add ("every monday", "monthly",
+     "every 3 days"). Completing one adds the next, due on the next date
+     (missed dates are skipped; month ends are kept), with its steps unticked.
    - **Push notifications** (Web Push): a reminder when a timed task comes due,
      and a morning summary of tasks due today, on Android, on iPhone when added
      to the Home Screen, and on computers. One switch per device in Settings.

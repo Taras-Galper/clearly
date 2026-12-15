@@ -66,6 +66,8 @@ export const ENTITIES = {
       starred: ['starred', z.boolean()],
       dueDate: ['due_date', date],
       dueTime: ['due_time', time],
+      // How a task repeats: 'wd' (weekdays) or a count and unit, e.g. '1d', '2w', '1m', '1y'.
+      repeat: ['repeat_rule', z.string().regex(/^(wd|[1-9]\d?[dwmy])$/).nullable()],
       position: ['position', z.number()],
       archivedAt: ['archived_at', ms.nullable()],
     },

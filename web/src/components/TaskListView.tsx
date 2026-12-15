@@ -6,6 +6,7 @@ import type { ViewInfo } from '../App';
 import { archiveCompleted, createTask, deleteList, deleteTask, LIST_COLORS, listColor, setListView, updateList } from '../model';
 import { BoardView, Menu } from './BoardView';
 import { parseQuickAdd } from '../quickadd';
+import { repeatLabel } from '../repeat';
 import { formatDue, fromISODate, today } from '../dates';
 import { Icon } from './Icon';
 import { TaskRow, type RowExtras } from './TaskRow';
@@ -355,6 +356,7 @@ function QuickAdd({ info, lists }: { info: ViewInfo; lists: List[] }) {
       listId: target?.id ?? info.addTo.listId,
       dueDate: parsed.dueDate ?? (info.addTo.dueToday ? t : null),
       dueTime: parsed.dueTime,
+      repeat: parsed.repeat,
       starred: parsed.starred || !!info.addTo.starred,
     });
   };
@@ -373,9 +375,10 @@ function QuickAdd({ info, lists }: { info: ViewInfo; lists: List[] }) {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit();
         }}
       />
-      {parsed && (parsed.dueDate || parsed.starred || target) && (
+      {parsed && (parsed.dueDate || parsed.starred || target || parsed.repeat) && (
         <div className="quick-preview" aria-live="polite">
           {parsed.dueDate && <span className="chip due">{formatDue(parsed.dueDate, parsed.dueTime)}</span>}
+          {parsed.repeat && <span className="chip repeat-chip">↻ {repeatLabel(parsed.repeat)}</span>}
           {target && <span className="chip list-chip">{target.title}</span>}
           {parsed.starred && <span className="chip star-chip">★</span>}
         </div>
