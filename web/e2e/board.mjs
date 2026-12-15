@@ -186,9 +186,42 @@ await doingA.locator('[aria-label="Column options"]').click();
 await doingA.locator('.wip-field input').fill('');
 await doingA.locator('[aria-label="Automatic colour"]').click();
 await doingA.locator('.wip-warn').waitFor({ state: 'detached' });
-if ((await tone(a)) !== '#3b82f6') throw new Error('automatic colour should come back from the name');
+await a.waitForFunction(() => {
+  const col = [...document.querySelectorAll('.column')].find((c) => c.querySelector('.column-title')?.textContent === 'Doing');
+  return col?.style.getPropertyValue('--col') === '#3b82f6';
+}).catch(async () => { throw new Error(`automatic colour should come back from the name, got ${await tone(a)}`); });
 await column(b, 'Doing').locator('.wip-warn').waitFor({ state: 'detached', timeout: 15000 });
 step('clearing the limit and going back to the automatic colour syncs too');
+
+// Card quick actions: due date and move, without opening the card.
+const todoA = column(a, 'To do');
+const quickTitle = (await todoA.locator('.card-title').first().innerText()).trim();
+const quickCard = (p) => p.locator('.card', { has: p.locator(`.card-title:text-is("${quickTitle}")`) });
+await quickCard(a).hover();
+await quickCard(a).locator('.card-more').click();
+await a.locator('.card-menu [role=menuitemradio]:text-is("Tomorrow")').click();
+await quickCard(a).locator('.badge.due:has-text("Tomorrow")').waitFor();
+if (await a.locator('.card-menu').count()) throw new Error('menu should close after choosing');
+if (await a.locator('.detail').count()) throw new Error('quick actions must not open the card');
+await quickCard(a).locator('.card-more').click();
+await a.locator('.card-menu .move-to:has-text("Doing")').click();
+await column(a, 'Doing').locator(`.card-title:text-is("${quickTitle}")`).waitFor();
+const doingNow = (p) => column(p, 'Doing').locator('.card-title').allInnerTexts().then((t) => t.map((x) => x.trim()));
+if ((await doingNow(a)).at(-1) !== quickTitle) throw new Error('a moved card goes to the end of the column');
+await quickCard(a).locator('.card-more').click();
+await a.locator('.card-menu [role=menuitem]:text-is("Move to top")').click();
+await a.waitForFunction((t) => [...document.querySelectorAll('.column')].find((c) => c.querySelector('.column-title')?.textContent === 'Doing')?.querySelector('.card-title')?.textContent === t, quickTitle);
+await b.waitForFunction((t) => [...document.querySelectorAll('.column')].find((c) => c.querySelector('.column-title')?.textContent === 'Doing')?.querySelector('.card-title')?.textContent === t, quickTitle, { timeout: 15000 });
+await quickCard(b).locator('.badge.due:has-text("Tomorrow")').waitFor({ timeout: 15000 });
+step('a card\'s menu sets its due date and moves it to another column and to the top; the other device follows');
+await quickCard(a).locator('.card-more').click();
+await a.screenshot({ path: path.join(OUT, 'board-card-menu.png') });
+await a.locator('.card-menu [role=menuitem]:text-is("Remove due date")').click();
+await quickCard(a).locator('.badge.due').waitFor({ state: 'detached' });
+await quickCard(a).locator('.card-more').click();
+await a.keyboard.press('Escape');
+if (await a.locator('.card-menu').count()) throw new Error('Escape closes the card menu');
+step('removing the due date and closing with Escape work');
 
 await a.click('.card-title:text-is("Pick tiles")');
 await a.waitForTimeout(600);

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Attachment, type List, type Section, type Task } from '../db';
 import {
@@ -18,7 +19,7 @@ import { repeatLabel } from '../repeat';
 import { orderForPreview } from '../previews';
 import { CardCover, showFiles } from './Preview';
 import { celebrate } from '../celebrate';
-import { formatDue, today } from '../dates';
+import { addDays, formatDue, today } from '../dates';
 import { Icon } from './Icon';
 
 interface CardInfo {
@@ -89,6 +90,12 @@ export function BoardView(props: {
 
   const drag = useBoardDrag(boardRef, { card: dropCard, column: dropColumn });
 
+  // What a card's menu offers: every column, and moving there (to the end) or
+  // to the top or bottom of its own.
+  const choices = sections.map((s, i) => ({ id: s.id, title: s.title, tone: columnTone(s, i) }));
+  const moveCard = (id: string, sectionId: string, where: 'top' | 'bottom') =>
+    dropCard(sectionId, where === 'top' ? 0 : (columns.get(sectionId) ?? []).length, id);
+
   // Draw nothing until the columns are read: on phones the board snaps to a
   // column, and an "Add column"-only first frame would keep it snapped there.
   if (!loaded) return <div className="board" />;
@@ -102,6 +109,8 @@ export function BoardView(props: {
           cards={columns.get(section.id) ?? []}
           info={info}
           index={i}
+          choices={choices}
+          onMoveCard={moveCard}
           canDelete={sections.length > 1}
           selected={selected}
           onSelect={onSelect}
@@ -130,6 +139,8 @@ export function BoardView(props: {
 function Column(props: {
   section: Section;
   index: number;
+  choices: ColumnChoice[];
+  onMoveCard: (id: string, sectionId: string, where: 'top' | 'bottom') => void;
   cards: Task[];
   info: Map<string, CardInfo>;
   canDelete: boolean;
@@ -281,6 +292,11 @@ function Column(props: {
                   dragging={isDragged}
                   onSelect={() => onSelect(card.id)}
                   onPointerDown={(e) => props.onCardPointerDown(e, card.id)}
+                  sectionId={section.id}
+                  choices={props.choices}
+                  onMove={(sid, where) => props.onMoveCard(card.id, sid, where)}
+                  first={k === 1 && !isDragged}
+                  last={card === cards[cards.length - 1]}
                 />,
               );
             }
@@ -313,8 +329,15 @@ function Card(props: {
   dragging: boolean;
   onSelect: () => void;
   onPointerDown: (e: React.PointerEvent) => void;
+  sectionId: string;
+  choices: ColumnChoice[];
+  onMove: (sectionId: string, where: 'top' | 'bottom') => void;
+  first: boolean;
+  last: boolean;
 }) {
   const { task, info, selected, dragging } = props;
+  const [menuAt, setMenuAt] = useState<DOMRect | null>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const t = today();
   const files = info?.files ?? [];
   const excerpt = useMemo(() => notesExcerpt(task.notes), [task.notes]);
@@ -364,7 +387,30 @@ function Card(props: {
         >
           <Icon name="star" size={15} filled={task.starred} />
         </button>
+        <button
+          ref={moreRef}
+          className={`card-more ${menuAt ? 'on' : ''}`}
+          aria-label="Card actions: due date, move"
+          aria-haspopup="menu"
+          aria-expanded={!!menuAt}
+          onClick={(e) => setMenuAt(menuAt ? null : e.currentTarget.getBoundingClientRect())}
+        >
+          <Icon name="more" size={16} />
+        </button>
       </div>
+      {menuAt && (
+        <CardMenu
+          task={task}
+          at={menuAt}
+          anchor={moreRef}
+          sectionId={props.sectionId}
+          choices={props.choices}
+          first={props.first}
+          last={props.last}
+          onMove={props.onMove}
+          onClose={() => setMenuAt(null)}
+        />
+      )}
       {excerpt && (
         <p className="card-excerpt" dir="auto" onClick={props.onSelect}>
           {excerpt}
@@ -430,6 +476,160 @@ function columnTone(section: Section, index: number) {
   if (/review|test|qa|check|wait|block/.test(t)) return '#8b5cf6';
   if (/to ?do|backlog|idea|later|next|לעשות/.test(t)) return '#8a94a6';
   return TONES[index % TONES.length];
+}
+
+interface ColumnChoice {
+  id: string;
+  title: string;
+  tone: string;
+}
+
+/**
+ * A card's quick actions: set or clear its due date and move it to another
+ * column, without opening it. Drawn on top of the page (cards and columns clip
+ * what overflows them) and kept inside the window.
+ */
+function CardMenu(props: {
+  task: Task;
+  at: DOMRect;
+  anchor: React.RefObject<HTMLButtonElement | null>;
+  sectionId: string;
+  choices: ColumnChoice[];
+  first: boolean;
+  last: boolean;
+  onMove: (sectionId: string, where: 'top' | 'bottom') => void;
+  onClose: () => void;
+}) {
+  const { task, at, onClose } = props;
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: at.right, top: at.bottom + 4, ready: false });
+  const t = today();
+
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const left = Math.max(8, Math.min(at.right - w, window.innerWidth - w - 8));
+    const below = at.bottom + 4;
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, at.top - h - 4) : below;
+    setPos({ left, top, ready: true });
+    el.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+  }, [at]);
+
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (ref.current?.contains(target) || props.anchor.current?.contains(target)) return;
+      onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+        props.anchor.current?.focus();
+      }
+    };
+    // The board scrolling under it would leave the menu pointing at nothing.
+    // A scroll that only settles (e.g. the one that brought the card into view)
+    // fires after the menu opens: close only once the button has really moved.
+    const scrolled = (e: Event) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      const now = props.anchor.current?.getBoundingClientRect();
+      if (!now || Math.abs(now.top - at.top) > 4 || Math.abs(now.left - at.left) > 4) onClose();
+    };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('scroll', scrolled, true);
+    window.addEventListener('resize', onClose);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('scroll', scrolled, true);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [onClose, props.anchor, at]);
+
+  const setDue = (dueDate: string | null) => {
+    void updateTask(task.id, dueDate ? { dueDate } : { dueDate: null, dueTime: null });
+    onClose();
+  };
+  const quick = [
+    { label: 'Today', date: t },
+    { label: 'Tomorrow', date: addDays(t, 1) },
+    { label: 'Next week', date: addDays(t, 7) },
+  ];
+
+  return createPortal(
+    <div
+      className="menu card-menu"
+      role="menu"
+      aria-label={`Actions for ${task.title || 'card'}`}
+      ref={ref}
+      style={{ left: pos.left, top: pos.top, visibility: pos.ready ? 'visible' : 'hidden' }}
+      // Portals pass events up the React tree: keep presses here from picking up the card.
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="menu-label">Due date</div>
+      <div className="due-quick">
+        {quick.map((q) => (
+          <button
+            key={q.label}
+            role="menuitemradio"
+            aria-checked={task.dueDate === q.date}
+            className={`pill ${task.dueDate === q.date ? 'on' : ''}`}
+            onClick={() => setDue(q.date)}
+          >
+            {q.label}
+          </button>
+        ))}
+      </div>
+      <label className="due-pick">
+        <input
+          type="date"
+          aria-label="Pick a due date"
+          value={task.dueDate ?? ''}
+          onChange={(e) => e.target.value && setDue(e.target.value)}
+        />
+      </label>
+      {task.dueDate && (
+        <button role="menuitem" className="danger" onClick={() => setDue(null)}>
+          Remove due date
+        </button>
+      )}
+      {props.choices.length > 1 && <div className="menu-label">Move to</div>}
+      {props.choices.length > 1 &&
+        props.choices.map((c) => (
+          <button
+            key={c.id}
+            role="menuitem"
+            className="move-to"
+            disabled={c.id === props.sectionId}
+            style={{ '--col': c.tone } as React.CSSProperties}
+            onClick={() => {
+              props.onMove(c.id, 'bottom');
+              onClose();
+            }}
+          >
+            <span className="column-dot" aria-hidden="true" />
+            <span className="move-title" dir="auto">{c.title}</span>
+            {c.id === props.sectionId && <span className="move-here">here</span>}
+          </button>
+        ))}
+      {!(props.first && props.last) && <div className="menu-sep" />}
+      {!props.first && (
+        <button role="menuitem" onClick={() => (props.onMove(props.sectionId, 'top'), onClose())}>
+          Move to top
+        </button>
+      )}
+      {!props.last && (
+        <button role="menuitem" onClick={() => (props.onMove(props.sectionId, 'bottom'), onClose())}>
+          Move to bottom
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
 }
 
 /** The column's card limit, typed into its menu. Clicks inside keep the menu open. */
