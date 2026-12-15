@@ -50,6 +50,10 @@ export const ENTITIES = {
       listId: ['list_id', id],
       title: ['title', z.string().max(255)],
       position: ['position', z.number()],
+      // A column's own colour (#rrggbb), or null to pick one from its name.
+      color: ['color', z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable()],
+      // Most open cards the column should hold; null or 0 means no limit.
+      wipLimit: ['wip_limit', z.number().int().min(0).max(999).nullable()],
     },
     serverFields: {},
   },

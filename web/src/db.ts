@@ -26,6 +26,8 @@ export interface Section extends Synced {
   listId: string;
   title: string;
   position: number;
+  color?: string | null; // own colour; unset = picked from the name
+  wipLimit?: number | null; // most open cards; unset or 0 = no limit
 }
 
 export interface Task extends Synced {

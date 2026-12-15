@@ -10,6 +10,7 @@ import {
   setDone,
   updateSection,
   updateTask,
+  LIST_COLORS,
 } from '../model';
 import { parseQuickAdd } from '../quickadd';
 import { useBoardDrag } from '../boardDrag';
@@ -148,15 +149,18 @@ function Column(props: {
   const [adding, setAdding] = useState<false | 'top' | 'bottom'>(false);
   const listRef = useRef<HTMLUListElement>(null);
   const open = cards.filter((c) => !c.done).length;
+  const limit = section.wipLimit && section.wipLimit > 0 ? section.wipLimit : null;
+  const over = limit !== null && open > limit;
+  const tone = columnTone(section, props.index);
 
 
   return (
     <>
       {props.dropBefore && <div className="column-drop" />}
       <section
-        className={`column ${props.dragging ? 'dragging' : ''}`}
+        className={`column ${props.dragging ? 'dragging' : ''} ${over ? 'over-limit' : ''}`}
         data-col={section.id}
-        style={{ '--col': columnTone(section.title, props.index) } as React.CSSProperties}
+        style={{ '--col': tone } as React.CSSProperties}
       >
         <header
           className="column-head"
@@ -186,7 +190,13 @@ function Column(props: {
               {section.title}
             </h2>
           )}
-          <span className="column-count" title={`${open} open`}>{open}</span>
+          <span
+            className={`column-count ${over ? 'over' : ''} ${limit !== null && open === limit ? 'full' : ''}`}
+            title={limit === null ? `${open} open` : `${open} open, limit ${limit}`}
+          >
+            {open}
+            {limit !== null && <span className="column-limit">/{limit}</span>}
+          </span>
           <button className="icon-btn subtle" aria-label={`Add a card to ${section.title}`} onClick={() => setAdding('top')}>
             <Icon name="plus" size={16} />
           </button>
@@ -198,6 +208,29 @@ function Column(props: {
               <Menu onClose={() => setMenu(false)}>
                 <button onClick={() => setRenaming(true)}>Rename</button>
                 <button onClick={() => setAdding('bottom')}>Add a card</button>
+                <div className="menu-label">Colour</div>
+                <div className="swatches" role="group" aria-label="Column colour">
+                  <button
+                    className={`swatch auto ${section.color ? '' : 'on'}`}
+                    title="Automatic, from the column's name"
+                    aria-label="Automatic colour"
+                    aria-pressed={!section.color}
+                    onClick={() => updateSection(section.id, { color: null })}
+                  >
+                    A
+                  </button>
+                  {LIST_COLORS.slice(0, 7).map((c) => (
+                    <button
+                      key={c}
+                      className={`swatch ${section.color === c ? 'on' : ''}`}
+                      style={{ background: c }}
+                      aria-label={`Colour ${c}`}
+                      aria-pressed={section.color === c}
+                      onClick={() => updateSection(section.id, { color: c })}
+                    />
+                  ))}
+                </div>
+                <WipLimitField section={section} />
                 {canDelete && (
                   <button
                     className="danger"
@@ -223,6 +256,11 @@ function Column(props: {
             firstPosition={cards[0]?.position}
             onDone={() => setAdding(false)}
           />
+        )}
+        {over && (
+          <p className="wip-warn" role="status">
+            {open - limit!} over the limit of {limit} — finish something before starting more
+          </p>
         )}
         <ul className="cards" ref={listRef}>
           {(() => {
@@ -383,14 +421,46 @@ function notesExcerpt(html?: string | null) {
 }
 
 const TONES = ['#8a94a6', '#e0a526', '#3b82f6', '#8b5cf6', '#ec6a5e', '#14b8a6'];
-/** A column's status colour: from its name when it says what it is, else by place. */
-function columnTone(title: string, index: number) {
-  const t = title.toLowerCase();
+/** A column's colour: its own, else from its name when that says what it is, else by place. */
+function columnTone(section: Section, index: number) {
+  if (section.color) return section.color;
+  const t = section.title.toLowerCase();
   if (/done|finish|complete|closed|shipped|סיים|בוצע/.test(t)) return '#2f9e62';
   if (/doing|progress|active|wip|working|בתהליך/.test(t)) return '#3b82f6';
   if (/review|test|qa|check|wait|block/.test(t)) return '#8b5cf6';
   if (/to ?do|backlog|idea|later|next|לעשות/.test(t)) return '#8a94a6';
   return TONES[index % TONES.length];
+}
+
+/** The column's card limit, typed into its menu. Clicks inside keep the menu open. */
+function WipLimitField({ section }: { section: Section }) {
+  const [value, setValue] = useState(section.wipLimit ? String(section.wipLimit) : '');
+  // Saved as it is typed: the menu may close (and drop this field) without a blur.
+  const save = (v: string) => {
+    const n = Math.min(999, Math.max(0, Math.floor(Number(v) || 0)));
+    if (n !== (section.wipLimit ?? 0)) void updateSection(section.id, { wipLimit: n || null });
+  };
+  return (
+    <label className="wip-field" onClick={(e) => e.stopPropagation()}>
+      <span>Card limit</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={999}
+        placeholder="None"
+        aria-label="Most open cards in this column"
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          save(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+      />
+    </label>
+  );
 }
 
 function addDaysISO(iso: string, n: number) {

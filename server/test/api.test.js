@@ -278,6 +278,25 @@ test('board: list view mode, sections and task columns sync', async () => {
   assert.equal(r.data.changes.lists[0].view, 'board');
   assert.deepEqual(r.data.changes.sections.map((s) => s.title).sort(), ['Ordered', 'To do']);
   assert.equal(r.data.changes.tasks[0].sectionId, colB);
+  const styled = await call('POST', '/sync', {
+    token: a.token,
+    body: {
+      cursors: r.data.cursors,
+      changes: {
+        sections: [
+          { id: colA, color: '#e0568b', wipLimit: 3, clientMtime: t0 + 1 },
+          { id: colB, color: 'red; x', clientMtime: t0 + 1 },
+          { id: colB, wipLimit: -1, clientMtime: t0 + 1 },
+        ],
+      },
+    },
+  });
+  assert.equal(styled.data.applied, 1, 'a bad colour or a negative limit is refused');
+  assert.equal(styled.data.rejected, 2);
+  const col = styled.data.changes.sections.find((s) => s.id === colA);
+  assert.equal(col.color, '#e0568b');
+  assert.equal(col.wipLimit, 3);
+  assert.equal(col.title, 'To do', 'a partial change keeps the other fields');
   const bad = await call('POST', '/sync', {
     token: a.token,
     body: { cursors: r.data.cursors, changes: { lists: [{ id: listId, view: 'grid', clientMtime: t0 + 1 }] } },

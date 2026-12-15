@@ -165,6 +165,31 @@ await a.waitForFunction(
 );
 step('a card can be dragged and reordered by touch');
 
+// Column colour and a work-in-progress limit, set on A, shown on both devices.
+const doingA = column(a, 'Doing');
+await doingA.locator('[aria-label="Column options"]').click();
+await doingA.locator('.menu [aria-label="Colour #e0568b"]').click();
+await doingA.locator('[aria-label="Column options"]').click();
+const openDoing = await doingA.locator('.card:not(.done)').count();
+await doingA.locator('.wip-field input').fill(String(openDoing - 1));
+await a.keyboard.press('Escape');
+await doingA.locator('.wip-warn').waitFor();
+const shown = (await doingA.locator('.column-count').innerText()).replace(/\s/g, '');
+if (shown !== `${openDoing}/${openDoing - 1}`) throw new Error(`count reads ${shown}`);
+const tone = (p) => column(p, 'Doing').evaluate((el) => el.style.getPropertyValue('--col'));
+if ((await tone(a)) !== '#e0568b') throw new Error(`colour on A: ${await tone(a)}`);
+await column(b, 'Doing').locator('.wip-warn').waitFor({ timeout: 15000 });
+if ((await tone(b)) !== '#e0568b') throw new Error(`colour on B: ${await tone(b)}`);
+step('a column colour and card limit sync; going over the limit warns on both devices');
+await a.screenshot({ path: path.join(OUT, 'board-wip.png') });
+await doingA.locator('[aria-label="Column options"]').click();
+await doingA.locator('.wip-field input').fill('');
+await doingA.locator('[aria-label="Automatic colour"]').click();
+await doingA.locator('.wip-warn').waitFor({ state: 'detached' });
+if ((await tone(a)) !== '#3b82f6') throw new Error('automatic colour should come back from the name');
+await column(b, 'Doing').locator('.wip-warn').waitFor({ state: 'detached', timeout: 15000 });
+step('clearing the limit and going back to the automatic colour syncs too');
+
 await a.click('.card-title:text-is("Pick tiles")');
 await a.waitForTimeout(600);
 await a.screenshot({ path: path.join(OUT, 'board-detail.png') });

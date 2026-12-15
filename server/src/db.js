@@ -268,6 +268,9 @@ const ADDED_COLUMNS = [
   ['tasks', 'repeat_rule', 'VARCHAR(4) NULL'],
   ['telegram_bots', 'stranger', 'VARCHAR(20) NULL'],
   ['telegram_bots', 'last_message_at', 'BIGINT NULL'],
+  // Board columns: an own colour and a work-in-progress limit.
+  ['sections', 'color', 'VARCHAR(20) NULL'],
+  ['sections', 'wip_limit', 'INT NULL'],
   // user_id on synced rows means "created by"; space_id says who can see it.
   ...SYNCED_TABLES.flatMap((t) => [
     [t, 'space_id', 'CHAR(36) NULL'],

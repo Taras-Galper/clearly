@@ -122,7 +122,10 @@ export async function createSection(listId: string, title: string) {
   return section;
 }
 
-export async function updateSection(id: string, patch: Partial<Pick<Section, 'title' | 'position'>>) {
+export async function updateSection(
+  id: string,
+  patch: Partial<Pick<Section, 'title' | 'position' | 'color' | 'wipLimit'>>,
+) {
   await db.sections.update(id, stamp(patch));
   scheduleSync();
 }
