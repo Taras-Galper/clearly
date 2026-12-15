@@ -217,6 +217,44 @@ SCHEMA.push(
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 );
 
+// Telegram bots connected from an account's own Settings (telegram.js). The
+// token stays on the server; Telegram calls /api/telegram/hook/<id>.
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS telegram_bots (
+    id CHAR(32) NOT NULL PRIMARY KEY,
+    user_id CHAR(36) NOT NULL,
+    token VARCHAR(100) NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    secret CHAR(64) NOT NULL,
+    username VARCHAR(64) NOT NULL DEFAULT '',
+    allowed VARCHAR(500) NOT NULL DEFAULT '',
+    tz VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    created_at BIGINT NOT NULL,
+    UNIQUE KEY uq_tgbot_user (user_id),
+    UNIQUE KEY uq_tgbot_token (token_hash)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+);
+
+// Server-wide settings the server makes or learns itself (e.g. its push keys).
+SCHEMA.push(
+  `CREATE TABLE IF NOT EXISTS server_settings (
+    name VARCHAR(64) NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at BIGINT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+);
+
+export async function getSetting(name) {
+  const [rows] = await pool.query('SELECT value FROM server_settings WHERE name = ?', [name]);
+  return rows.length ? rows[0].value : null;
+}
+export async function setSetting(name, value) {
+  await pool.query(
+    'INSERT INTO server_settings (name, value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)',
+    [name, value, Date.now()],
+  );
+}
+
 export const SYNCED_TABLES = ['lists', 'sections', 'tasks', 'attachments'];
 
 // Columns added after the first release: [table, column, definition].

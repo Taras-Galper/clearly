@@ -2,7 +2,7 @@ import { config } from './config.js';
 import { migrate } from './db.js';
 import { createApp } from './app.js';
 import { startMailPoller } from './mail.js';
-import { startPushScheduler } from './push.js';
+import { loadPushKeys, startPushScheduler } from './push.js';
 import { startTelegram } from './telegram.js';
 
 // No top-level await: Hostinger's Node.js runner loads this file with
@@ -11,7 +11,9 @@ migrate()
   .then(() => {
     createApp().listen(config.port, () => console.log(`Clearly API listening on :${config.port}`));
     startMailPoller();
-    startPushScheduler();
+    loadPushKeys()
+      .then(startPushScheduler)
+      .catch((err) => console.error('Push keys could not be loaded:', err.message));
     startTelegram().catch((err) => console.error('Telegram start failed:', err.message));
   })
   .catch((err) => {

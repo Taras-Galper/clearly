@@ -489,8 +489,13 @@ export const listRuns = (taskId: string) =>
 export const cancelRun = (id: string) => api(`/computers/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 // ---------- Telegram bot ----------
 
+export interface OwnBot {
+  username: string;
+  allowed: string[];
+}
 export interface TelegramStatus {
   enabled: boolean;
+  own?: OwnBot | null;
   bot?: string | null;
   linked?: { name: string; linkedAt: number }[];
 }
@@ -501,6 +506,12 @@ export const telegramLink = () =>
     body: JSON.stringify({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   });
 export const telegramUnlink = () => api('/telegram/link', { method: 'DELETE' });
+export const telegramConnectBot = (token: string, allowed: string) =>
+  api<{ own: OwnBot }>('/telegram/bot', {
+    method: 'PUT',
+    body: JSON.stringify({ token, allowed, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+  });
+export const telegramDisconnectBot = () => api('/telegram/bot', { method: 'DELETE' });
 
 export async function sendRun(body: { computerId: string; taskId: string; tool: string; prompt: string }) {
   await syncNow(); // the server must have the task first

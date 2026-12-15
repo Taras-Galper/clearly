@@ -57,7 +57,8 @@ What protects Clearly, from the review of 14 December 2026, and what is still op
   Apple, Microsoft) over HTTPS, so the server can't be used to reach other
   addresses.
 - Tapping a notification opens only pages of Clearly itself.
-- The VAPID private key lives only in the server's environment variables. See
+- The VAPID private key is made by the server and kept in its database, or set
+  in its environment variables. It never reaches a browser. See
   [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 **Telegram bot**
@@ -67,7 +68,10 @@ What protects Clearly, from the review of 14 December 2026, and what is still op
 - Linking needs a single-use, 10-minute code from the account's own Settings.
 - Text from messages is stored as text, never as markup. Files are capped at
   20 MB, and their types are cleaned up before they are stored.
-- The token lives only in the server's environment variables. See
+- A shared bot's token lives in the server's environment variables. A bot
+  connected from Settings has its token kept in the database, never sent back
+  to the app, and its webhook uses its own random address and secret. Only
+  the account that connected it can change or disconnect it. See
   [TELEGRAM.md](TELEGRAM.md).
 
 **Secrets**

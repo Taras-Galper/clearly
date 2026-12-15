@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { telegramLink, telegramStatus, telegramUnlink, type TelegramStatus } from '../sync';
+import {
+  telegramConnectBot,
+  telegramDisconnectBot,
+  telegramLink,
+  telegramStatus,
+  telegramUnlink,
+  type TelegramStatus,
+} from '../sync';
 import { CopyRow } from './Computers';
 import { Icon } from './Icon';
 
@@ -30,7 +37,45 @@ export function TelegramSettings() {
     };
   }, [link, load]);
 
-  if (!status?.enabled) return null;
+  if (!status) return null;
+
+  // Connected to the account's own bot.
+  if (status.own) {
+    return (
+      <section className="email-task telegram">
+        <h3>
+          <Icon name="send" size={16} /> Telegram
+        </h3>
+        <p className="muted-text">
+          Send or forward anything to @{status.own.username} (from WhatsApp too) and it becomes a task in your Inbox. Only
+          Telegram user {status.own.allowed.join(', ')} can use it.
+        </p>
+        <button
+          className="link-btn"
+          onClick={async () => {
+            if (!confirm(`Disconnect @${status.own!.username}? Messages to it stop becoming tasks.`)) return;
+            await telegramDisconnectBot().catch((e) => setError((e as Error).message));
+            load();
+          }}
+        >
+          Disconnect
+        </button>
+        {error && <p className="error">{error}</p>}
+      </section>
+    );
+  }
+
+  if (!status.enabled) {
+    return (
+      <section className="email-task telegram">
+        <h3>
+          <Icon name="send" size={16} /> Telegram
+        </h3>
+        <OwnBotForm onDone={load} />
+      </section>
+    );
+  }
+
   const linked = status.linked ?? [];
   const bot = status.bot ? `@${status.bot}` : 'the Clearly bot';
 
@@ -86,5 +131,49 @@ export function TelegramSettings() {
       )}
       {error && <p className="error">{error}</p>}
     </section>
+  );
+}
+
+/** Connect a bot made in @BotFather: its token stays on the server. */
+function OwnBotForm({ onDone }: { onDone: () => void }) {
+  const [token, setToken] = useState('');
+  const [allowed, setAllowed] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="tg-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+          await telegramConnectBot(token.trim(), allowed);
+          setToken('');
+          onDone();
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <p className="muted-text">
+        Make a bot with @BotFather (/newbot), then connect it here. Messages you send or forward to it become tasks in your
+        Inbox.
+      </p>
+      <label>
+        Bot token
+        <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="From @BotFather" />
+      </label>
+      <label>
+        Your Telegram user ID
+        <input inputMode="numeric" value={allowed} onChange={(e) => setAllowed(e.target.value)} placeholder="e.g. 123456789 (from @userinfobot)" />
+      </label>
+      <button className="secondary" disabled={busy || !token.trim() || !allowed.trim()}>
+        {busy ? 'Connecting…' : 'Connect bot'}
+      </button>
+      {error && <p className="error">{error}</p>}
+    </form>
   );
 }

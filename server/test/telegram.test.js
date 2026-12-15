@@ -17,6 +17,7 @@ const STRANGER = 700000099;
 process.env.TELEGRAM_BOT_TOKEN = TOKEN;
 process.env.TELEGRAM_ALLOWED_USERS = `${ALLOWED}, ${ALSO_ALLOWED}`;
 process.env.TELEGRAM_BOT_USERNAME = 'clearly_test_bot';
+process.env.PUBLIC_URL = 'https://clearly.example';
 const SECRET = crypto.createHmac('sha256', TOKEN).update('clearly-telegram-webhook').digest('hex');
 
 const { migrate, pool } = await import('../src/db.js');
@@ -36,13 +37,18 @@ before(async () => {
   tg.setTelegramFetch(async (url, init) => {
     assert.ok(url.startsWith(`https://api.telegram.org/`), url);
     const u = new URL(url);
-    if (u.pathname.startsWith(`/file/bot${TOKEN}/`)) {
+    if (u.pathname.startsWith('/file/bot')) {
       const bytes = files.get(u.pathname.split('/').pop());
+      telegramCalls.push({ method: 'file', token: u.pathname.split('/')[2].slice(3) });
       return new Response(bytes, { status: bytes ? 200 : 404 });
     }
-    const method = u.pathname.split('/').pop();
+    const [, botPart, method] = u.pathname.split('/');
+    const token = botPart.slice(3);
     const body = JSON.parse(init.body);
-    telegramCalls.push({ method, body });
+    telegramCalls.push({ method, body, token });
+    // Telegram turns down tokens of bots that don't exist.
+    if (token.startsWith('999')) return Response.json({ ok: false, error_code: 401, description: 'Unauthorized' }, { status: 401 });
+    if (method === 'getMe') return Response.json({ ok: true, result: { id: Number(token.split(':')[0]), is_bot: true, username: `bot${token.split(':')[0]}_bot` } });
     if (method === 'getFile') return Response.json({ ok: true, result: { file_id: body.file_id, file_path: `photos/${body.file_id}` } });
     return Response.json({ ok: true, result: true });
   });
@@ -140,7 +146,7 @@ test('telegram: linking needs a fresh code from the account, used once, by an al
   const a = await signUp();
   assert.equal((await call('POST', '/telegram/link', { body: {} })).status, 401);
   const st = await call('GET', '/telegram', { token: a.token });
-  assert.deepEqual(st.data, { enabled: true, bot: 'clearly_test_bot', linked: [] });
+  assert.deepEqual(st.data, { enabled: true, own: null, bot: 'clearly_test_bot', linked: [] });
   const code = await call('POST', '/telegram/link', { token: a.token, body: { tz: 'Asia/Jerusalem' } });
   assert.equal(code.data.url, `https://t.me/clearly_test_bot?start=${code.data.code}`);
   // A stranger holding the code gets nowhere, and doesn't use it up.
@@ -227,7 +233,7 @@ test('telegram: off without a token', async () => {
     assert.equal(tg.configureTelegram({}), false);
     assert.equal((await hook(update(ALLOWED, { text: 'hi' }))).status, 404);
     const a = await signUp();
-    assert.deepEqual((await call('GET', '/telegram', { token: a.token })).data, { enabled: false });
+    assert.deepEqual((await call('GET', '/telegram', { token: a.token })).data, { enabled: false, own: null });
     assert.equal(tg.configureTelegram({ TELEGRAM_BOT_TOKEN: 'nonsense' }), false);
   } finally {
     assert.equal(tg.configureTelegram(process.env), true);
@@ -236,4 +242,55 @@ test('telegram: off without a token', async () => {
   tg.configureTelegram({ ...process.env, TELEGRAM_ALLOWED_USERS: '' });
   assert.deepEqual((await hook(update(ALLOWED, { text: '/start' }))).data, {});
   tg.configureTelegram(process.env);
+});
+
+test('telegram: an account connects its own bot from Settings', async () => {
+  const a = await signUp();
+  const b = await signUp();
+  const own = `${100000 + Math.floor(Math.random() * 899999)}:${crypto.randomBytes(27).toString('base64url')}`;
+  const put = (acct, body) => call('PUT', '/telegram/bot', { token: acct?.token, body });
+  assert.equal((await put(null, { token: own, allowed: '700000005' })).status, 401);
+  assert.equal((await put(a, { token: 'not a token', allowed: '700000005' })).status, 400);
+  assert.match((await put(a, { token: own, allowed: 'me' })).data.error, /user ID/, 'someone must be allowed');
+  assert.match((await put(a, { token: `999${own.slice(3)}`, allowed: '700000005' })).data.error, /didn’t accept/);
+
+  telegramCalls.length = 0;
+  const ok = await put(a, { token: own, allowed: '700000005, 700000006', tz: 'Asia/Jerusalem' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data.own, { username: `bot${own.split(':')[0]}_bot`, allowed: ['700000005', '700000006'] });
+  const hook = telegramCalls.find((c) => c.method === 'setWebhook');
+  assert.equal(hook.token, own);
+  const id = /^https:\/\/clearly\.example\/api\/telegram\/hook\/([0-9a-f]{32})$/.exec(hook.body.url)?.[1];
+  assert.ok(id, hook.body.url);
+  assert.match(hook.body.secret_token, /^[0-9a-f]{64}$/);
+  // The token never comes back to the app.
+  const status = await call('GET', '/telegram', { token: a.token });
+  assert.ok(!JSON.stringify(status.data).includes(own.split(':')[1]));
+  assert.equal(status.data.own.username, ok.data.own.username);
+  // Nobody else can take the same bot.
+  assert.equal((await put(b, { token: own, allowed: '700000007' })).status, 409);
+
+  const send = (fromId, message, secret = hook.body.secret_token) =>
+    call('POST', `/telegram/hook/${id}`, { body: update(fromId, message), headers: { 'x-telegram-bot-api-secret-token': secret } });
+  assert.equal((await send(700000005, { text: 'hi' }, SECRET)).status, 401, "another bot's secret doesn't fit");
+  assert.deepEqual((await send(700000099, { text: 'Buy milk' })).data, {}, 'strangers are ignored');
+  assert.match((await send(700000005, { text: '/start' })).data.text, /^Connected to Clearly/);
+  const r = await send(700000006, { text: 'Order tiles friday' });
+  assert.equal(r.data.text, 'Added to Inbox: Order tiles\nDue Fri 18 Dec');
+  files.set('own1', crypto.randomBytes(500));
+  telegramCalls.length = 0;
+  await send(700000005, { photo: [{ file_id: 'own1', file_size: 500 }], caption: 'Site photo' });
+  assert.ok(telegramCalls.filter((c) => c.method === 'getFile' || c.method === 'file').every((c) => c.token === own), "files come through the account's own bot");
+  const { tasks, attachments } = await tasksOf(a.token);
+  assert.deepEqual(tasks.map((t) => t.title).sort(), ['Order tiles', 'Site photo']);
+  assert.equal(tasks.find((t) => t.title === 'Order tiles').dueDate, '2026-12-18');
+  assert.equal(attachments.length, 1);
+  assert.equal((await tasksOf(b.token)).tasks.length, 0);
+
+  // Disconnecting stops it and tells Telegram.
+  telegramCalls.length = 0;
+  await call('DELETE', '/telegram/bot', { token: a.token });
+  assert.ok(telegramCalls.some((c) => c.method === 'deleteWebhook' && c.token === own));
+  assert.equal((await send(700000005, { text: 'After' })).status, 404);
+  assert.equal((await call('GET', '/telegram', { token: a.token })).data.own, null);
 });

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import * as webpush from 'web-push';
-import { pool } from './db.js';
+import { pool, getSetting, setSetting } from './db.js';
 import { requireAuth, SESSION_IDLE_MS } from './auth.js';
 
 /**
@@ -58,6 +58,41 @@ export function configurePush(env = process.env) {
 }
 configurePush();
 export const pushEnabled = () => vapid !== null;
+
+const FALLBACK_SUBJECT = 'mailto:noreply@example.invalid';
+/**
+ * Without keys in the environment, the server makes its own pair once and
+ * keeps it in the database (server_settings), so push works with no setup.
+ * The private key never leaves the server.
+ */
+export async function loadPushKeys(env = process.env) {
+  if (configurePush(env)) return true;
+  if ((env.VAPID_PUBLIC_KEY || '').trim() || (env.VAPID_PRIVATE_KEY || '').trim()) return false; // set but invalid
+  let stored = await getSetting('vapid_keys');
+  if (!stored) {
+    const k = webpush.generateVAPIDKeys();
+    // INSERT IGNORE: if two starts race, both end up with the first pair.
+    await pool.query('INSERT IGNORE INTO server_settings (name, value, updated_at) VALUES (?, ?, ?)', [
+      'vapid_keys',
+      JSON.stringify({ publicKey: k.publicKey, privateKey: k.privateKey }),
+      Date.now(),
+    ]);
+    stored = await getSetting('vapid_keys');
+  }
+  const { publicKey, privateKey } = JSON.parse(stored);
+  const subject = (env.VAPID_SUBJECT || '').trim() || (await getSetting('vapid_subject')) || FALLBACK_SUBJECT;
+  vapid = { subject, publicKey, privateKey, subjectFromEnv: !!(env.VAPID_SUBJECT || '').trim() };
+  return true;
+}
+
+/** Push services want a contact address: the site's own https address will do. */
+async function learnSubject(req) {
+  if (!vapid || vapid.subjectFromEnv || !req.secure) return;
+  const subject = `https://${req.hostname}`;
+  if (vapid.subject === subject || !/^[a-z0-9.-]+$/i.test(req.hostname) || req.hostname === 'localhost') return;
+  vapid = { ...vapid, subject };
+  await setSetting('vapid_subject', subject);
+}
 
 // The sender is swappable so tests never reach a real push service.
 let sender = (sub, payload, options) => webpush.sendNotification(sub, payload, options);
@@ -116,6 +151,7 @@ pushRouter.post('/subscribe', requireAuth, async (req, res) => {
   const parsed = subscribeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid subscription' });
   const { endpoint, keys, tz = 'UTC' } = parsed.data;
+  await learnSubject(req);
   const hash = sha256(endpoint);
   // One browser, one subscription: a new sign-in on it takes the subscription over.
   await pool.query(
@@ -279,7 +315,7 @@ async function deliver(sub, payload) {
     await sender(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
       JSON.stringify({ ...payload, url: payload.taskId ? `/?task=${encodeURIComponent(payload.taskId)}` : '/' }),
-      { vapidDetails: vapid, TTL: 3600, urgency: 'high', timeout: 15_000 },
+      { vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey }, TTL: 3600, urgency: 'high', timeout: 15_000 },
     );
     if (sub.failures) await pool.query('UPDATE push_subscriptions SET failures = 0 WHERE id = ?', [sub.id]);
     return true;

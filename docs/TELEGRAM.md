@@ -20,27 +20,33 @@ task in your Inbox. That includes messages shared from WhatsApp.
 
 ## Setting it up (once)
 
-1. **Make the bot.** In Telegram, open @BotFather, send `/newbot` and follow the
-   steps. BotFather gives you a token. Don't paste it into chats, issues or the
-   repository.
-2. **Find your Telegram user ID.** It's a number; @userinfobot shows it.
-3. **Add environment variables** to the Node.js website in hPanel:
+**Your own bot, from Settings** (no server settings needed):
 
-   | Name | Value |
-   | --- | --- |
-   | `TELEGRAM_BOT_TOKEN` | the token from BotFather |
-   | `TELEGRAM_ALLOWED_USERS` | your Telegram user ID. For more people, separate the IDs with commas. |
-   | `PUBLIC_URL` | the site's https address, e.g. `https://api.taftaras.com` |
+1. In Telegram, open @BotFather, send `/newbot` and follow the steps. It gives
+   you a token. Don't paste it into chats, issues or the repository. If it
+   ever leaks, send `/revoke` to @BotFather for a new one.
+2. Find your Telegram user ID, a number; @userinfobot shows it.
+3. In Clearly, open Settings → Telegram, paste the token and your user ID, and
+   tap **Connect bot**. The server checks the token with Telegram and points
+   the bot at `https://<address>/api/telegram/hook/<random id>`, with its own
+   random secret. The token is kept on the server and never shown again.
 
-   Then redeploy (or restart) the site. On start, the server tells Telegram to
-   send the bot's messages to `PUBLIC_URL/api/telegram/webhook`. Telegram only
-   accepts an https address with a valid certificate, so this needs HTTPS
-   working on the site.
-4. **Link your account.** In Clearly, open Settings → Telegram → Link Telegram,
-   then "Open Telegram and tap Start". You can also send the `/start …` line it
-   shows to the bot. Settings then shows "Linked".
+Each account can connect one bot. Messages from the user IDs you entered go
+straight to your Inbox. **Disconnect** in Settings stops it and tells
+Telegram.
 
-To stop, tap **Unlink** in Settings.
+**Or one shared bot for the whole server**, set by environment variables:
+
+| Name | Value |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | the token from BotFather |
+| `TELEGRAM_ALLOWED_USERS` | Telegram user IDs allowed to use it, comma separated |
+| `PUBLIC_URL` | the site's https address, e.g. `https://api.taftaras.com` |
+
+With these set, each person links their chat with a one-time code from
+Settings → Telegram → Link Telegram.
+
+Both need HTTPS, since Telegram only delivers to https addresses.
 
 ## Who can use it
 

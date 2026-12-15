@@ -73,8 +73,8 @@ let telegramFetch = (url, init) => fetch(url, init);
 export function setTelegramFetch(fn) {
   telegramFetch = fn;
 }
-async function callTelegram(method, body) {
-  const res = await telegramFetch(`https://api.telegram.org/bot${settings.token}/${method}`, {
+async function callTelegram(method, body, token = settings?.token) {
+  const res = await telegramFetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body || {}),
@@ -125,9 +125,81 @@ const validTz = (tz) => {
 export const telegramRouter = Router();
 
 telegramRouter.get('/', requireAuth, async (req, res) => {
-  if (!settings) return res.json({ enabled: false });
+  const own = await ownBotOf(req.user.id);
+  if (!settings) return res.json({ enabled: false, own });
   const [rows] = await pool.query('SELECT name, created_at FROM telegram_accounts WHERE user_id = ? ORDER BY created_at', [req.user.id]);
-  res.json({ enabled: true, bot: settings.username, linked: rows.map((r) => ({ name: r.name, linkedAt: Number(r.created_at) })) });
+  res.json({ enabled: true, own, bot: settings.username, linked: rows.map((r) => ({ name: r.name, linkedAt: Number(r.created_at) })) });
+});
+
+// --- an account's own bot (Settings → Telegram → Connect your bot) -------------
+
+const TOKEN_RE = /^\d{5,20}:[\w-]{30,60}$/;
+const parseAllowed = (s) => [...new Set(String(s || '').split(/[\s,]+/).filter((x) => /^\d{1,20}$/.test(x)))];
+
+async function ownBotOf(userId) {
+  const [rows] = await pool.query('SELECT username, allowed FROM telegram_bots WHERE user_id = ?', [userId]);
+  // Never the token: it stays on the server.
+  return rows.length ? { username: rows[0].username, allowed: parseAllowed(rows[0].allowed) } : null;
+}
+
+/** This server's https address, for the webhook. */
+function publicBase(req) {
+  const env = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (env.startsWith('https://')) return env;
+  return req.secure && req.hostname !== 'localhost' ? `https://${req.hostname}` : null;
+}
+
+const botSaves = limiter(15 * 60_000, 10);
+const ownBotSchema = z.object({
+  token: z.string().trim().regex(TOKEN_RE, 'That doesn’t look like a bot token from @BotFather'),
+  allowed: z.string().max(400),
+  tz: z.string().max(64).refine(validTz).optional(),
+});
+
+telegramRouter.put('/bot', requireAuth, async (req, res) => {
+  if (botSaves(req.user.id)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
+  const parsed = ownBotSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields' });
+  const { token, tz = 'UTC' } = parsed.data;
+  const allowed = parseAllowed(parsed.data.allowed);
+  if (!allowed.length) return res.status(400).json({ error: 'Add your Telegram user ID (a number), so only you can use the bot' });
+  const base = publicBase(req);
+  if (!base) return res.status(400).json({ error: 'The bot needs this server to be on https' });
+
+  const tokenHash = sha256(token);
+  const [taken] = await pool.query('SELECT user_id FROM telegram_bots WHERE token_hash = ?', [tokenHash]);
+  if (taken.length && taken[0].user_id !== req.user.id) return res.status(409).json({ error: 'That bot is connected to another account' });
+  const [old] = await pool.query('SELECT id FROM telegram_bots WHERE user_id = ?', [req.user.id]);
+  const id = old.length ? old[0].id : crypto.randomBytes(16).toString('hex');
+  const secret = crypto.randomBytes(32).toString('hex');
+
+  let me;
+  try {
+    me = await callTelegram('getMe', {}, token);
+  } catch {
+    return res.status(400).json({ error: 'Telegram didn’t accept that token. Copy it again from @BotFather.' });
+  }
+  try {
+    await callTelegram('setWebhook', { url: `${base}/api/telegram/hook/${id}`, secret_token: secret, allowed_updates: ['message'], max_connections: 5 }, token);
+  } catch (err) {
+    return res.status(502).json({ error: `Telegram refused the connection: ${err.message.replace(/^Telegram \w+ failed: /, '')}` });
+  }
+  await pool.query(
+    `INSERT INTO telegram_bots (id, user_id, token, token_hash, secret, username, allowed, tz, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE token = VALUES(token), token_hash = VALUES(token_hash), secret = VALUES(secret), username = VALUES(username),
+       allowed = VALUES(allowed), tz = VALUES(tz)`,
+    [id, req.user.id, token, tokenHash, secret, String(me.username || '').slice(0, 64), allowed.join(','), tz, Date.now()],
+  );
+  res.json({ own: await ownBotOf(req.user.id) });
+});
+
+telegramRouter.delete('/bot', requireAuth, async (req, res) => {
+  const [rows] = await pool.query('SELECT token FROM telegram_bots WHERE user_id = ?', [req.user.id]);
+  if (rows.length) {
+    await callTelegram('deleteWebhook', {}, rows[0].token).catch(() => {});
+    await pool.query('DELETE FROM telegram_bots WHERE user_id = ?', [req.user.id]);
+  }
+  res.json({ ok: true });
 });
 
 telegramRouter.post('/link', requireAuth, async (req, res) => {
@@ -159,37 +231,55 @@ telegramRouter.delete('/link', requireAuth, async (req, res) => {
 
 const perSender = limiter(60_000, 30);
 
-function secretOk(header) {
+function secretOk(header, secret) {
   const a = Buffer.from(String(header || ''));
-  const b = Buffer.from(settings.secret);
+  const b = Buffer.from(secret);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /** Answer Telegram in the webhook response itself: no extra call needed. */
 const reply = (res, chatId, text) => res.json({ method: 'sendMessage', chat_id: chatId, text, disable_web_page_preview: true });
 
-telegramRouter.post('/webhook', async (req, res) => {
-  if (!settings) return res.status(404).json({ error: 'Not found' });
-  if (!secretOk(req.get('x-telegram-bot-api-secret-token'))) return res.status(401).json({ error: 'Unauthorized' });
-
+/**
+ * Checks shared by both kinds of bot. Returns the message to handle, or null
+ * when the request was answered already (ignored, limited or a repeat).
+ */
+async function acceptUpdate(req, res, { secret, allowed, dedupeKey }) {
+  if (!secretOk(req.get('x-telegram-bot-api-secret-token'), secret)) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return null;
+  }
   const update = req.body || {};
   const msg = update.message;
   const from = msg?.from;
   // Only private chats with allowed people; everyone else gets no answer at all.
-  if (!msg || !from || from.is_bot || msg.chat?.type !== 'private' || !settings.allowed.has(String(from.id))) {
-    return res.json({});
+  if (!msg || !from || from.is_bot || msg.chat?.type !== 'private' || !allowed.has(String(from.id))) {
+    res.json({});
+    return null;
   }
-  if (perSender(String(from.id))) return res.json({});
-
+  if (perSender(String(from.id))) {
+    res.json({});
+    return null;
+  }
   // Telegram resends an update until it gets a 200; handle each one once.
   if (Number.isSafeInteger(update.update_id)) {
     const [seen] = await pool.query('INSERT IGNORE INTO mail_seen (message_key, created_at) VALUES (?, ?)', [
-      sha256(`telegram:${update.update_id}`),
+      sha256(`${dedupeKey}:${update.update_id}`),
       Date.now(),
     ]);
-    if (!seen.affectedRows) return res.json({});
+    if (!seen.affectedRows) {
+      res.json({});
+      return null;
+    }
   }
+  return msg;
+}
 
+telegramRouter.post('/webhook', async (req, res) => {
+  if (!settings) return res.status(404).json({ error: 'Not found' });
+  const msg = await acceptUpdate(req, res, { secret: settings.secret, allowed: settings.allowed, dedupeKey: 'telegram' });
+  if (!msg) return;
+  const from = msg.from;
   const chatId = msg.chat.id;
   const text = String(msg.text ?? msg.caption ?? '');
 
@@ -200,7 +290,25 @@ telegramRouter.post('/webhook', async (req, res) => {
   if (!acct.length) return reply(res, chatId, 'This chat is not linked yet. In Clearly, open Settings → Telegram → Link Telegram.');
   if (/^\/(help)(?:@\w+)?\s*$/.test(text)) return reply(res, chatId, 'Send or forward me anything and it becomes a task in your Clearly Inbox.');
 
-  const result = await messageToTask(msg, acct[0].user_id, acct[0].tz);
+  const result = await messageToTask(msg, acct[0].user_id, acct[0].tz, settings.token);
+  if (!result) return res.json({});
+  return reply(res, chatId, result);
+});
+
+// Messages to an account's own bot: from its allowed people straight to that account's Inbox.
+telegramRouter.post('/hook/:id', async (req, res) => {
+  if (!/^[0-9a-f]{32}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const [rows] = await pool.query('SELECT * FROM telegram_bots WHERE id = ?', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Not found' });
+  const bot = rows[0];
+  const msg = await acceptUpdate(req, res, { secret: bot.secret, allowed: new Set(parseAllowed(bot.allowed)), dedupeKey: `telegram-bot:${bot.id}` });
+  if (!msg) return;
+  const chatId = msg.chat.id;
+  const text = String(msg.text ?? msg.caption ?? '');
+  if (/^\/(start|help)(?:@\w+)?(?:\s.*)?$/.test(text)) {
+    return reply(res, chatId, 'Connected to Clearly. Send or forward me anything and it becomes a task in your Inbox.');
+  }
+  const result = await messageToTask(msg, bot.user_id, bot.tz, bot.token);
   if (!result) return res.json({});
   return reply(res, chatId, result);
 });
@@ -282,11 +390,11 @@ function fileOf(msg) {
   return null;
 }
 
-async function download(file) {
+async function download(file, token) {
   if (file.size && (file.size > MAX_FILE || file.size > config.maxUploadBytes)) return null;
-  const info = await callTelegram('getFile', { file_id: file.fileId });
+  const info = await callTelegram('getFile', { file_id: file.fileId }, token);
   if (!info.file_path || !/^[\w./-]+$/.test(info.file_path)) return null;
-  const res = await telegramFetch(`https://api.telegram.org/file/bot${settings.token}/${info.file_path}`, {
+  const res = await telegramFetch(`https://api.telegram.org/file/bot${token}/${info.file_path}`, {
     signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) return null;
@@ -304,7 +412,7 @@ const formatDue = (date, time) => {
 };
 
 /** Make (or, for an album, add to) a task. Returns the reply text, or null. */
-async function messageToTask(msg, userId, tz) {
+async function messageToTask(msg, userId, tz, token) {
   const text = String(msg.text ?? msg.caption ?? '');
   const file = fileOf(msg);
   if (!text.trim() && !file) return 'I can add text, photos and files. This kind of message isn’t supported yet.';
@@ -314,7 +422,7 @@ async function messageToTask(msg, userId, tz) {
   let fileNote = '';
   let stored = null;
   if (file) {
-    stored = await download(file).catch((err) => {
+    stored = await download(file, token).catch((err) => {
       console.error('Telegram file download failed:', err.message);
       return null;
     });

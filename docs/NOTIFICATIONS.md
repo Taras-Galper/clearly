@@ -23,44 +23,26 @@ hidden.
 
 ## Setting it up on the server (once)
 
-1. **Make the keys.** On your own computer, with Node.js installed:
+1. **Keys: nothing to do.** On its first start the server makes its own VAPID
+   key pair and keeps it in the database (`server_settings`), so every restart
+   and deploy reuses it. The private key never leaves the server. The site's
+   https address is recorded as the contact address the first time a device
+   switches notifications on.
+
+   To use keys of your own instead, set `VAPID_PUBLIC_KEY`,
+   `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` as environment variables. They take
+   priority. Keep the same keys from then on: new keys make every device's
+   subscription stop working until it is switched on again.
+
+2. **A cron job**, every minute, wakes the app:
 
    ```bash
-   npx web-push generate-vapid-keys
-   ```
-
-   It prints a public key and a private key. Don't paste them into chats,
-   issues or the repository.
-
-2. **Add three environment variables** to the Node.js website in hPanel, next
-   to the `DB_*` ones:
-
-   | Name | Value |
-   | --- | --- |
-   | `VAPID_PUBLIC_KEY` | the public key |
-   | `VAPID_PRIVATE_KEY` | the private key |
-   | `VAPID_SUBJECT` | the site's address, e.g. `https://api.taftaras.com` |
-
-   Then redeploy (or restart) the site. `https://<address>/api/push/key` should
-   now show a `publicKey`.
-
-   Keep the same keys from then on. New keys make every device's subscription
-   stop working until it is switched on again.
-
-3. **Add a cron job** in hPanel (Advanced → Cron Jobs), every minute:
-
-   ```bash
-   curl -fsS https://<address>/api/push/tick > /dev/null
+   curl -fsS -o /dev/null https://<address>/api/push/tick
    ```
 
    Hostinger stops an idle Node.js app after a few minutes, and a stopped app
-   can't send reminders. The cron job wakes it, and it then checks what is due.
-   If every 5 minutes is the shortest interval offered, use that: reminders
-   then arrive up to 5 minutes late. Extra calls are harmless, since checks
-   closer together than 20 seconds are skipped.
-
-Without the keys, notifications are simply off: the switch is hidden and
-nothing is sent.
+   can't send reminders. Extra calls are harmless, since checks closer
+   together than 20 seconds are skipped.
 
 ## How it works
 

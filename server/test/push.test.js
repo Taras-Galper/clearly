@@ -28,7 +28,7 @@ before(async () => {
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}/api`;
   push.setPushSender(async (sub, payload, options) => {
-    assert.equal(options.vapidDetails.publicKey, keys.publicKey);
+    assert.deepEqual(Object.keys(options.vapidDetails).sort(), ['privateKey', 'publicKey', 'subject']);
     if (failWith) {
       const err = new Error('push service said no');
       err.statusCode = failWith;
@@ -211,6 +211,37 @@ test('push: the wake-up tick runs the scheduler, at most every 20 seconds', asyn
   assert.equal(first.status, 200);
   assert.equal(typeof first.data.sent, 'number');
   assert.equal((await call('POST', '/push/tick')).data.skipped, true);
+});
+
+test('push: without keys in the environment, the server makes its own and keeps them', async () => {
+  try {
+    await pool.query("DELETE FROM server_settings WHERE name IN ('vapid_keys', 'vapid_subject')");
+    assert.equal(await push.loadPushKeys({}), true);
+    const first = (await call('GET', '/push/key')).data.publicKey;
+    assert.match(first, /^[A-Za-z0-9_-]{80,90}$/);
+    assert.notEqual(first, keys.publicKey);
+    // A restart reuses the same pair, so devices stay subscribed.
+    push.configurePush({});
+    assert.equal(await push.loadPushKeys({}), true);
+    assert.equal((await call('GET', '/push/key')).data.publicKey, first);
+    const [rows] = await pool.query("SELECT value FROM server_settings WHERE name = 'vapid_keys'");
+    assert.equal(JSON.parse(rows[0].value).publicKey, first);
+    // Keys set in the environment win; broken ones switch push off rather than fall back.
+    assert.equal(await push.loadPushKeys(process.env), true);
+    assert.equal((await call('GET', '/push/key')).data.publicKey, keys.publicKey);
+    assert.equal(await push.loadPushKeys({ VAPID_PUBLIC_KEY: 'nonsense', VAPID_PRIVATE_KEY: 'nonsense' }), false);
+  } finally {
+    push.configurePush(process.env);
+  }
+  // Sending with the stored keys still works.
+  const a = await signUp();
+  push.configurePush({});
+  await push.loadPushKeys({});
+  const sub = await subscribe(a.token, 'UTC');
+  await addTasks(a.token, [{ title: 'Stored keys', dueDate: '2026-12-20', dueTime: '10:00' }]);
+  await push.runPushPass(Date.parse('2026-12-20T10:00:00Z'));
+  assert.equal(to(sub).length, 1);
+  push.configurePush(process.env);
 });
 
 test('push: off without keys', async () => {

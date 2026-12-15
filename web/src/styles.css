@@ -279,6 +279,9 @@ input, select, textarea { font: inherit; color: inherit; }
 .pc-dot.on { background: #2fb36b; box-shadow: 0 0 0 3px rgba(47, 179, 107, 0.18); }
 .pair-steps ol { margin: 6px 0 8px; padding-left: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; line-height: 1.5; }
 .pair-steps a { color: var(--accent); font-weight: 600; }
+.tg-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.tg-form label { display: grid; gap: 4px; font-size: 13px; }
+.tg-form button { justify-self: start; }
 .pair-steps .tg-open { display: inline-block; margin: 2px 0 4px; padding: 8px 14px; border-radius: 10px; background: var(--accent); color: var(--accent-text); text-decoration: none; }
 .pair-steps code, .pc-paired code { font-size: 12px; background: var(--bg); border-radius: 5px; padding: 1px 5px; }
 .pair-code { font-family: ui-monospace, monospace; letter-spacing: 0.06em; color: var(--text); }
