@@ -263,6 +263,10 @@ const ADDED_COLUMNS = [
   ['tasks', 'section_id', 'CHAR(36) NULL'],
   // A small preview image (made by the uploading device) is stored next to the file.
   ['attachments', 'has_thumb', 'TINYINT(1) NOT NULL DEFAULT 0'],
+  // What Settings shows about an account's own bot: the last message turned
+  // away (its sender's Telegram ID) and when one last got through.
+  ['telegram_bots', 'stranger', 'VARCHAR(20) NULL'],
+  ['telegram_bots', 'last_message_at', 'BIGINT NULL'],
   // user_id on synced rows means "created by"; space_id says who can see it.
   ...SYNCED_TABLES.flatMap((t) => [
     [t, 'space_id', 'CHAR(36) NULL'],

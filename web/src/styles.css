@@ -634,3 +634,5 @@ input, select, textarea { font: inherit; color: inherit; }
   .main-head .head-actions .icon-btn.danger { display: none; } /* on phones, delete lives in the list menu */
   .viewer-nav { top: auto; bottom: max(18px, env(safe-area-inset-bottom)); }
 }
+.telegram .tg-warn { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #e8a33d 16%, transparent); font-size: 13px; }
+.telegram .tg-warn .link-btn { display: inline; padding: 0; }

@@ -492,6 +492,13 @@ export const cancelRun = (id: string) => api(`/computers/runs/${encodeURICompone
 export interface OwnBot {
   username: string;
   allowed: string[];
+  /** Telegram ID of the last person the bot turned away. */
+  stranger?: string | null;
+  lastMessageAt?: number | null;
+  /** What Telegram reports about delivering messages to Clearly. */
+  health?:
+    | { hooked: boolean; pending: number; lastError: string | null; lastErrorAt: number | null }
+    | { unreachable: true; reason: string };
 }
 export interface TelegramStatus {
   enabled: boolean;
@@ -512,6 +519,9 @@ export const telegramConnectBot = (token: string, allowed: string) =>
     body: JSON.stringify({ token, allowed, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   });
 export const telegramDisconnectBot = () => api('/telegram/bot', { method: 'DELETE' });
+export const telegramReconnectBot = () => api<{ own: OwnBot }>('/telegram/bot/reconnect', { method: 'POST' });
+export const telegramAllow = (id: string) =>
+  api<{ own: OwnBot }>('/telegram/bot/allow', { method: 'POST', body: JSON.stringify({ id }) });
 
 export async function sendRun(body: { computerId: string; taskId: string; tool: string; prompt: string }) {
   await syncNow(); // the server must have the task first

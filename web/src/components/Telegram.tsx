@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
+  telegramAllow,
   telegramConnectBot,
   telegramDisconnectBot,
   telegramLink,
+  telegramReconnectBot,
   telegramStatus,
   telegramUnlink,
+  type OwnBot,
   type TelegramStatus,
 } from '../sync';
 import { CopyRow } from './Computers';
@@ -48,8 +51,9 @@ export function TelegramSettings() {
         </h3>
         <p className="muted-text">
           Send or forward anything to @{status.own.username} (from WhatsApp too) and it becomes a task in your Inbox. Only
-          Telegram user {status.own.allowed.join(', ')} can use it.
+          Telegram {status.own.allowed.length === 1 ? 'user' : 'users'} {status.own.allowed.join(', ')} can use it.
         </p>
+        <BotHealth own={status.own} onChange={load} onError={setError} />
         {/^\w{5,32}$/.test(status.own.username) && (
           <a className="tg-open" href={`https://t.me/${status.own.username}`} target="_blank" rel="noreferrer">
             Open @{status.own.username} in Telegram
@@ -181,4 +185,62 @@ function OwnBotForm({ onDone }: { onDone: () => void }) {
       {error && <p className="error">{error}</p>}
     </form>
   );
+}
+
+/** Why the bot may be quiet: someone it turned away, or Telegram failing to reach Clearly. */
+function BotHealth({ own, onChange, onError }: { own: OwnBot; onChange: () => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    onError('');
+    try {
+      await fn();
+      onChange();
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const h = own.health;
+  const notes: ReactNode[] = [];
+  if (own.stranger) {
+    notes.push(
+      <p key="stranger" className="tg-warn">
+        The bot ignored a message from Telegram user {own.stranger}, who isn’t allowed. If that’s you:{' '}
+        <button className="link-btn" disabled={busy} onClick={() => run(() => telegramAllow(own.stranger!))}>
+          Allow {own.stranger}
+        </button>
+      </p>,
+    );
+  }
+  if (h && 'unreachable' in h) {
+    notes.push(
+      <p key="tg" className="tg-warn">
+        Couldn’t ask Telegram about the bot: {h.reason}.
+      </p>,
+    );
+  } else if (h && (!h.hooked || h.lastError || h.pending > 0)) {
+    const why = !h.hooked
+      ? 'Telegram isn’t sending this bot’s messages to Clearly.'
+      : h.lastError
+        ? `Telegram couldn’t deliver messages to Clearly: ${h.lastError}.`
+        : `${h.pending} message${h.pending === 1 ? ' is' : 's are'} waiting at Telegram to be delivered.`;
+    notes.push(
+      <p key="hook" className="tg-warn">
+        {why}{' '}
+        <button className="link-btn" disabled={busy} onClick={() => run(telegramReconnectBot)}>
+          Reconnect
+        </button>
+      </p>,
+    );
+  }
+  if (!notes.length && own.lastMessageAt) {
+    notes.push(
+      <p key="ok" className="muted-text">
+        Last message received {new Date(own.lastMessageAt).toLocaleString()}.
+      </p>,
+    );
+  }
+  return <>{notes}</>;
 }

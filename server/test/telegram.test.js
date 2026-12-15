@@ -28,6 +28,7 @@ const { messageToDraft, findDue } = await import('../src/duetext.js');
 let server, base;
 const files = new Map(); // file_id -> bytes the stand-in Telegram serves
 const telegramCalls = [];
+const webhookInfo = { url: '', pending_update_count: 0 }; // what the stand-in Telegram reports
 before(async () => {
   await migrate();
   // Earlier runs against the same database linked these made-up IDs.
@@ -49,6 +50,8 @@ before(async () => {
     // Telegram turns down tokens of bots that don't exist.
     if (token.startsWith('999')) return Response.json({ ok: false, error_code: 401, description: 'Unauthorized' }, { status: 401 });
     if (method === 'getMe') return Response.json({ ok: true, result: { id: Number(token.split(':')[0]), is_bot: true, username: `bot${token.split(':')[0]}_bot` } });
+    if (method === 'setWebhook') webhookInfo.url = body.url;
+    if (method === 'getWebhookInfo') return Response.json({ ok: true, result: { ...webhookInfo } });
     if (method === 'getFile') return Response.json({ ok: true, result: { file_id: body.file_id, file_path: `photos/${body.file_id}` } });
     return Response.json({ ok: true, result: true });
   });
@@ -266,7 +269,7 @@ test('telegram: an account connects its own bot from Settings', async () => {
   telegramCalls.length = 0;
   const ok = await put(a, { token: own, allowed: '700000005, 700000006', tz: 'Asia/Jerusalem' });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
-  assert.deepEqual(ok.data.own, { username: `bot${own.split(':')[0]}_bot`, allowed: ['700000005', '700000006'] });
+  assert.deepEqual(ok.data.own, { username: `bot${own.split(':')[0]}_bot`, allowed: ['700000005', '700000006'], stranger: null, lastMessageAt: null });
   const hook = telegramCalls.find((c) => c.method === 'setWebhook');
   assert.equal(hook.token, own);
   const id = /^https:\/\/clearly\.example\/api\/telegram\/hook\/([0-9a-f]{32})$/.exec(hook.body.url)?.[1];
@@ -296,6 +299,32 @@ test('telegram: an account connects its own bot from Settings', async () => {
   assert.equal(tasks.find((t) => t.title === 'Order tiles').dueDate, '2026-12-18');
   assert.equal(attachments.length, 1);
   assert.equal((await tasksOf(b.token)).tasks.length, 0);
+
+  // Settings shows what went wrong: who was turned away, and Telegram's own report.
+  webhookInfo.last_error_date = Math.floor(Date.now() / 1000) - 60;
+  webhookInfo.last_error_message = 'Wrong response from the webhook: 502 Bad Gateway';
+  webhookInfo.pending_update_count = 3;
+  let st = (await call('GET', '/telegram', { token: a.token })).data.own;
+  assert.equal(st.stranger, '700000099');
+  assert.ok(st.lastMessageAt > Date.now() - 60_000);
+  assert.deepEqual(st.health, { hooked: true, pending: 3, lastError: 'Wrong response from the webhook: 502 Bad Gateway', lastErrorAt: webhookInfo.last_error_date * 1000 });
+  assert.equal((await call('POST', '/telegram/bot/allow', { token: a.token, body: { id: '700000123' } })).status, 400, 'only the ID the bot saw');
+  assert.equal((await call('POST', '/telegram/bot/allow', { token: b.token, body: { id: '700000099' } })).status, 400, "not someone else's bot");
+  const allowedNow = await call('POST', '/telegram/bot/allow', { token: a.token, body: { id: '700000099' } });
+  assert.deepEqual(allowedNow.data.own.allowed, ['700000005', '700000006', '700000099']);
+  assert.equal(allowedNow.data.own.stranger, null);
+  assert.match((await send(700000099, { text: 'Hello' })).data.text, /^Added to Inbox: Hello/);
+  // Reconnecting points Telegram at us again with a fresh secret.
+  const oldSecret = hook.body.secret_token;
+  telegramCalls.length = 0;
+  const again = await call('POST', '/telegram/bot/reconnect', { token: a.token });
+  assert.equal(again.status, 200);
+  const rehook = telegramCalls.find((c) => c.method === 'setWebhook');
+  assert.equal(rehook.body.url, hook.body.url);
+  assert.notEqual(rehook.body.secret_token, oldSecret);
+  assert.equal((await send(700000005, { text: 'hi' }, oldSecret)).status, 401, 'the old secret stops working');
+  hook.body.secret_token = rehook.body.secret_token;
+  assert.equal((await call('POST', '/telegram/bot/reconnect', { token: b.token })).status, 404);
 
   // Disconnecting stops it and tells Telegram.
   telegramCalls.length = 0;

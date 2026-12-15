@@ -125,7 +125,7 @@ const validTz = (tz) => {
 export const telegramRouter = Router();
 
 telegramRouter.get('/', requireAuth, async (req, res) => {
-  const own = await ownBotOf(req.user.id);
+  const own = await ownBotOf(req.user.id, { health: true });
   if (!settings) return res.json({ enabled: false, own });
   const [rows] = await pool.query('SELECT name, created_at FROM telegram_accounts WHERE user_id = ? ORDER BY created_at', [req.user.id]);
   res.json({ enabled: true, own, bot: settings.username, linked: rows.map((r) => ({ name: r.name, linkedAt: Number(r.created_at) })) });
@@ -136,10 +136,35 @@ telegramRouter.get('/', requireAuth, async (req, res) => {
 const TOKEN_RE = /^\d{5,20}:[\w-]{30,60}$/;
 const parseAllowed = (s) => [...new Set(String(s || '').split(/[\s,]+/).filter((x) => /^\d{1,20}$/.test(x)))];
 
-async function ownBotOf(userId) {
-  const [rows] = await pool.query('SELECT username, allowed FROM telegram_bots WHERE user_id = ?', [userId]);
+async function ownBotOf(userId, { health = false } = {}) {
+  const [rows] = await pool.query('SELECT token, username, allowed, stranger, last_message_at FROM telegram_bots WHERE user_id = ?', [userId]);
+  if (!rows.length) return null;
+  const row = rows[0];
   // Never the token: it stays on the server.
-  return rows.length ? { username: rows[0].username, allowed: parseAllowed(rows[0].allowed) } : null;
+  const own = {
+    username: row.username,
+    allowed: parseAllowed(row.allowed),
+    stranger: row.stranger || null,
+    lastMessageAt: row.last_message_at ? Number(row.last_message_at) : null,
+  };
+  if (health) own.health = await webhookHealth(row.token);
+  return own;
+}
+
+/** What Telegram says about delivering to our webhook (the token is needed to ask). */
+async function webhookHealth(token) {
+  try {
+    const info = await callTelegram('getWebhookInfo', {}, token);
+    const recent = info.last_error_date && Date.now() / 1000 - info.last_error_date < 24 * 3600;
+    return {
+      hooked: /\/api\/telegram\/hook\/[0-9a-f]{32}$/.test(info.url || ''),
+      pending: Number(info.pending_update_count) || 0,
+      lastError: recent ? String(info.last_error_message || 'unknown error').slice(0, 200) : null,
+      lastErrorAt: recent ? info.last_error_date * 1000 : null,
+    };
+  } catch (err) {
+    return { unreachable: true, reason: err.message.replace(/^Telegram \w+ failed: /, '').slice(0, 200) };
+  }
 }
 
 /** This server's https address, for the webhook. */
@@ -180,16 +205,48 @@ telegramRouter.put('/bot', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Telegram didn’t accept that token. Copy it again from @BotFather.' });
   }
   try {
-    await callTelegram('setWebhook', { url: `${base}/api/telegram/hook/${id}`, secret_token: secret, allowed_updates: ['message'], max_connections: 5 }, token);
+    await hookUp(token, base, id, secret);
   } catch (err) {
     return res.status(502).json({ error: `Telegram refused the connection: ${err.message.replace(/^Telegram \w+ failed: /, '')}` });
   }
   await pool.query(
     `INSERT INTO telegram_bots (id, user_id, token, token_hash, secret, username, allowed, tz, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE token = VALUES(token), token_hash = VALUES(token_hash), secret = VALUES(secret), username = VALUES(username),
-       allowed = VALUES(allowed), tz = VALUES(tz)`,
+       allowed = VALUES(allowed), tz = VALUES(tz), stranger = NULL`,
     [id, req.user.id, token, tokenHash, secret, String(me.username || '').slice(0, 64), allowed.join(','), tz, Date.now()],
   );
+  res.json({ own: await ownBotOf(req.user.id) });
+});
+
+const hookUp = (token, base, id, secret) =>
+  callTelegram('setWebhook', { url: `${base}/api/telegram/hook/${id}`, secret_token: secret, allowed_updates: ['message'], max_connections: 5 }, token);
+
+/** Points Telegram at this server again (after a failure Telegram gave up on). */
+telegramRouter.post('/bot/reconnect', requireAuth, async (req, res) => {
+  if (botSaves(req.user.id)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
+  const [rows] = await pool.query('SELECT id, token FROM telegram_bots WHERE user_id = ?', [req.user.id]);
+  if (!rows.length) return res.status(404).json({ error: 'No bot is connected' });
+  const base = publicBase(req);
+  if (!base) return res.status(400).json({ error: 'The bot needs this server to be on https' });
+  const secret = crypto.randomBytes(32).toString('hex');
+  try {
+    await hookUp(rows[0].token, base, rows[0].id, secret);
+  } catch (err) {
+    return res.status(502).json({ error: `Telegram refused the connection: ${err.message.replace(/^Telegram \w+ failed: /, '')}` });
+  }
+  await pool.query('UPDATE telegram_bots SET secret = ? WHERE id = ?', [secret, rows[0].id]);
+  res.json({ own: await ownBotOf(req.user.id, { health: true }) });
+});
+
+/** Lets the Telegram user the bot last turned away use it. */
+telegramRouter.post('/bot/allow', requireAuth, async (req, res) => {
+  const id = String(req.body?.id ?? '');
+  const [rows] = await pool.query('SELECT allowed, stranger FROM telegram_bots WHERE user_id = ?', [req.user.id]);
+  // Only the ID the bot actually saw, so this can't be used to add anyone else.
+  if (!rows.length || !/^\d{1,20}$/.test(id) || rows[0].stranger !== id) return res.status(400).json({ error: 'Nothing to allow' });
+  const allowed = [...new Set([...parseAllowed(rows[0].allowed), id])].join(',');
+  if (allowed.length > 500) return res.status(400).json({ error: 'Too many people allowed' });
+  await pool.query('UPDATE telegram_bots SET allowed = ?, stranger = NULL WHERE user_id = ?', [allowed, req.user.id]);
   res.json({ own: await ownBotOf(req.user.id) });
 });
 
@@ -255,7 +312,7 @@ async function reply(res, chatId, text, token) {
  * Checks shared by both kinds of bot. Returns the message to handle, or null
  * when the request was answered already (ignored, limited or a repeat).
  */
-async function acceptUpdate(req, res, { secret, allowed, dedupeKey }) {
+async function acceptUpdate(req, res, { secret, allowed, dedupeKey, onStranger }) {
   if (!secretOk(req.get('x-telegram-bot-api-secret-token'), secret)) {
     res.status(401).json({ error: 'Unauthorized' });
     return null;
@@ -265,6 +322,10 @@ async function acceptUpdate(req, res, { secret, allowed, dedupeKey }) {
   const from = msg?.from;
   // Only private chats with allowed people; everyone else gets no answer at all.
   if (!msg || !from || from.is_bot || msg.chat?.type !== 'private' || !allowed.has(String(from.id))) {
+    if (msg && from && !from.is_bot && msg.chat?.type === 'private' && Number.isSafeInteger(from.id)) {
+      console.log(`Telegram: ignored a message from user ${from.id}, who is not on the allowed list`);
+      await onStranger?.(String(from.id));
+    }
     res.json({});
     return null;
   }
@@ -312,8 +373,14 @@ telegramRouter.post('/hook/:id', async (req, res) => {
   const [rows] = await pool.query('SELECT * FROM telegram_bots WHERE id = ?', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Not found' });
   const bot = rows[0];
-  const msg = await acceptUpdate(req, res, { secret: bot.secret, allowed: new Set(parseAllowed(bot.allowed)), dedupeKey: `telegram-bot:${bot.id}` });
+  const msg = await acceptUpdate(req, res, {
+    secret: bot.secret,
+    allowed: new Set(parseAllowed(bot.allowed)),
+    dedupeKey: `telegram-bot:${bot.id}`,
+    onStranger: (id) => pool.query('UPDATE telegram_bots SET stranger = ? WHERE id = ?', [id, bot.id]),
+  });
   if (!msg) return;
+  await pool.query('UPDATE telegram_bots SET last_message_at = ? WHERE id = ?', [Date.now(), bot.id]);
   const chatId = msg.chat.id;
   const text = String(msg.text ?? msg.caption ?? '');
   if (/^\/(start|help)(?:@\w+)?(?:\s.*)?$/.test(text)) {
