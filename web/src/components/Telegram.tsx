@@ -50,6 +50,11 @@ export function TelegramSettings() {
           Send or forward anything to @{status.own.username} (from WhatsApp too) and it becomes a task in your Inbox. Only
           Telegram user {status.own.allowed.join(', ')} can use it.
         </p>
+        {/^\w{5,32}$/.test(status.own.username) && (
+          <a className="tg-open" href={`https://t.me/${status.own.username}`} target="_blank" rel="noreferrer">
+            Open @{status.own.username} in Telegram
+          </a>
+        )}
         <button
           className="link-btn"
           onClick={async () => {
