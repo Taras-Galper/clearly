@@ -10,6 +10,7 @@ const SMART: { id: ViewId; title: string; icon: string }[] = [
   { id: 'today', title: 'Today', icon: 'today' },
   { id: 'upcoming', title: 'Upcoming', icon: 'upcoming' },
   { id: 'starred', title: 'Starred', icon: 'star' },
+  { id: 'boards', title: 'All boards', icon: 'board' },
 ];
 
 function counts(tasks: Task[]) {
@@ -133,7 +134,7 @@ export function Sidebar(props: {
       </ul>
 
       <div className="sidebar-foot">
-        <button className={`nav-item ${view === 'archive' ? 'active' : ''}`} onClick={() => onSelect('archive')} title="Archive (5)">
+        <button className={`nav-item ${view === 'archive' ? 'active' : ''}`} onClick={() => onSelect('archive')} title="Archive (6)">
           <Icon name="archive" />
           <span className="nav-title">Archive</span>
         </button>

@@ -12,6 +12,9 @@ import {
   updateSection,
   updateTask,
   LIST_COLORS,
+  columnKey,
+  listColor,
+  moveToColumn,
 } from '../model';
 import { parseQuickAdd } from '../quickadd';
 import { useBoardDrag } from '../boardDrag';
@@ -136,6 +139,177 @@ export function BoardView(props: {
   );
 }
 
+const HIDDEN_KEY = 'clearly.boards.hidden';
+
+/**
+ * Every list's cards on one board. Columns with the same name ("To do",
+ * "Doing", …) are shown as one; a list without columns counts as "To do".
+ * Each card shows which list it is from, and chips choose the lists shown.
+ */
+export function AllBoardView(props: {
+  lists: List[];
+  tasks: Task[]; // top-level, non-archived tasks of every list (not the Inbox)
+  allTasks: Task[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const { lists, tasks, allTasks, selected, onSelect } = props;
+  const sectionsLoaded = useLiveQuery(() => db.sections.filter((s) => !s.deleted).toArray(), []);
+  const allSections = sectionsLoaded ?? [];
+  const attachments = useLiveQuery(() => db.attachments.filter((a) => !a.deleted).toArray(), []) ?? [];
+  const [hidden, setHidden] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]'));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (id: string) => {
+    const next = new Set(hidden);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setHidden(next);
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+  };
+  const shown = lists.filter((l) => !hidden.has(l.id));
+
+  const info = useMemo(() => {
+    const m = new Map<string, CardInfo>();
+    const get = (id: string) => {
+      if (!m.has(id)) m.set(id, { subtasks: { done: 0, total: 0 }, files: [] });
+      return m.get(id)!;
+    };
+    for (const t of allTasks) {
+      if (t.deleted || !t.parentId) continue;
+      const e = get(t.parentId);
+      e.subtasks.total++;
+      if (t.done) e.subtasks.done++;
+    }
+    for (const a of attachments) get(a.taskId).files.push(a);
+    for (const e of m.values()) e.files = orderForPreview(e.files);
+    return m;
+  }, [allTasks, attachments]);
+
+  const listTags = useMemo(
+    () => new Map(lists.map((l) => [l.id, { title: l.title, color: listColor(l) }])),
+    [lists],
+  );
+
+  // The merged columns, in the order the lists use them, and each card's place.
+  const { columns, cardsBy } = useMemo(() => {
+    const order: string[] = [];
+    const first = new Map<string, Section>(); // a column's name, colour, as first met
+    const sectionKey = new Map<string, string>(); // section id -> merged key
+    const firstOf = new Map<string, string>(); // list id -> key of its first column
+    for (const list of shown) {
+      const secs = allSections.filter((s) => s.listId === list.id).sort((a, b) => a.position - b.position);
+      const titles = secs.length ? secs : [{ id: '', title: 'To do' } as Section];
+      let prev = -1;
+      for (const sec of titles) {
+        const key = columnKey(sec.title);
+        let at = order.indexOf(key);
+        if (at < 0) {
+          order.splice(prev + 1, 0, key);
+          at = prev + 1;
+          first.set(key, sec);
+        } else if (!first.get(key)!.color && sec.color) {
+          first.set(key, { ...first.get(key)!, color: sec.color });
+        }
+        prev = Math.max(prev, at);
+        if (sec.id) sectionKey.set(sec.id, key);
+        if (!firstOf.has(list.id)) firstOf.set(list.id, key);
+      }
+    }
+    const shownIds = new Set(shown.map((l) => l.id));
+    const by = new Map<string, Task[]>(order.map((k) => [k, []]));
+    for (const t of tasks) {
+      if (!shownIds.has(t.listId)) continue;
+      const key = (t.sectionId && sectionKey.get(t.sectionId)) || firstOf.get(t.listId);
+      if (key) by.get(key)!.push(t);
+    }
+    for (const cards of by.values()) cards.sort((a, b) => a.position - b.position);
+    const columns = order.map((key, i) => {
+      const sec = first.get(key)!;
+      return { key, section: { ...sec, id: `all:${key}`, wipLimit: null } as Section, index: i };
+    });
+    return { columns, cardsBy: by };
+  }, [shown, allSections, tasks]);
+
+  const boardRef = useRef<HTMLDivElement>(null);
+  const keyOf = (colId: string) => colId.slice(4);
+  const dropCard = (colId: string, index: number, id: string) => {
+    const key = keyOf(colId);
+    const cards = (cardsBy.get(key) ?? []).filter((c) => c.id !== id);
+    const position = between(cards[index - 1]?.position, cards[index]?.position);
+    const title = columns.find((c) => c.key === key)?.section.title ?? key;
+    void moveToColumn(id, title, position);
+  };
+  const drag = useBoardDrag(boardRef, { card: dropCard, column: () => {} });
+  const choices = columns.map((c) => ({ id: c.section.id, title: c.section.title, tone: columnTone(c.section, c.index) }));
+  const moveCard = (id: string, colId: string, where: 'top' | 'bottom') =>
+    dropCard(colId, where === 'top' ? 0 : (cardsBy.get(keyOf(colId)) ?? []).length, id);
+
+  if (!sectionsLoaded) return <div className="board" />;
+
+  return (
+    <>
+      <div className="board-lists" role="group" aria-label="Lists on this board">
+        {lists.map((l) => (
+          <button
+            key={l.id}
+            className={`list-chip ${hidden.has(l.id) ? '' : 'on'}`}
+            aria-pressed={!hidden.has(l.id)}
+            style={{ '--tag': listColor(l) } as React.CSSProperties}
+            onClick={() => toggle(l.id)}
+            dir="auto"
+          >
+            <span className="chip-dot" aria-hidden="true" />
+            {l.title}
+          </button>
+        ))}
+      </div>
+      {!lists.length ? (
+        <p className="board-empty">Make a list to see its cards here.</p>
+      ) : !shown.length ? (
+        <p className="board-empty">Every list is hidden. Tap a list above to show it.</p>
+      ) : (
+        <div className="board" ref={boardRef}>
+          {columns.map((c) => (
+            <Column
+              key={c.key}
+              section={c.section}
+              index={c.index}
+              choices={choices}
+              onMoveCard={moveCard}
+              cards={cardsBy.get(c.key) ?? []}
+              info={info}
+              canDelete={false}
+              selected={selected}
+              onSelect={onSelect}
+              dragCard={drag.cardId}
+              dragging={false}
+              dropBefore={false}
+              dropIndex={drag.cardDrop?.sectionId === c.section.id ? drag.cardDrop.index : null}
+              onCardPointerDown={drag.startCard}
+              onColumnPointerDown={() => {}}
+              listId=""
+              merged
+              listTags={listTags}
+            />
+          ))}
+          {drag.ghost && (
+            <div
+              className="drag-ghost"
+              style={{ left: drag.ghost.x, top: drag.ghost.y, width: drag.ghost.w }}
+              dangerouslySetInnerHTML={{ __html: drag.ghost.html }}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 function Column(props: {
   section: Section;
   index: number;
@@ -153,6 +327,9 @@ function Column(props: {
   onCardPointerDown: (e: React.PointerEvent, id: string) => void;
   onColumnPointerDown: (e: React.PointerEvent) => void;
   listId: string;
+  /** A column of the all-lists board: the same-named columns of every list, read-only here. */
+  merged?: boolean;
+  listTags?: Map<string, ListTag>;
 }) {
   const { section, cards, info, canDelete, selected, onSelect, dragCard, dropIndex } = props;
   const [renaming, setRenaming] = useState(false);
@@ -176,7 +353,7 @@ function Column(props: {
         <header
           className="column-head"
           onPointerDown={(e) => {
-            if (renaming || (e.target as HTMLElement).closest('input,button')) return;
+            if (props.merged || renaming || (e.target as HTMLElement).closest('input,button')) return;
             props.onColumnPointerDown(e);
           }}
         >
@@ -197,7 +374,12 @@ function Column(props: {
               }}
             />
           ) : (
-            <h2 className="column-title" dir="auto" onClick={() => setRenaming(true)} title="Click to rename">
+            <h2
+              className="column-title"
+              dir="auto"
+              onClick={() => !props.merged && setRenaming(true)}
+              title={props.merged ? `Every list's “${section.title}” column` : 'Click to rename'}
+            >
               {section.title}
             </h2>
           )}
@@ -208,9 +390,12 @@ function Column(props: {
             {open}
             {limit !== null && <span className="column-limit">/{limit}</span>}
           </span>
+          {!props.merged && (
           <button className="icon-btn subtle" aria-label={`Add a card to ${section.title}`} onClick={() => setAdding('top')}>
             <Icon name="plus" size={16} />
           </button>
+          )}
+          {!props.merged && (
           <div className="menu-anchor">
             <button className="icon-btn subtle" aria-label="Column options" onClick={() => setMenu(!menu)}>
               <Icon name="more" size={16} />
@@ -257,6 +442,7 @@ function Column(props: {
               </Menu>
             )}
           </div>
+          )}
         </header>
 
         {adding === 'top' && (
@@ -295,6 +481,7 @@ function Column(props: {
                   sectionId={section.id}
                   choices={props.choices}
                   onMove={(sid, where) => props.onMoveCard(card.id, sid, where)}
+                  listTag={props.listTags?.get(card.listId)}
                   first={k === 1 && !isDragged}
                   last={card === cards[cards.length - 1]}
                 />,
@@ -305,7 +492,7 @@ function Column(props: {
           })()}
         </ul>
 
-        {adding === 'bottom' ? (
+        {props.merged ? null : adding === 'bottom' ? (
           <AddCard
             listId={props.listId}
             sectionId={section.id}
@@ -334,6 +521,7 @@ function Card(props: {
   onMove: (sectionId: string, where: 'top' | 'bottom') => void;
   first: boolean;
   last: boolean;
+  listTag?: ListTag;
 }) {
   const { task, info, selected, dragging } = props;
   const [menuAt, setMenuAt] = useState<DOMRect | null>(null);
@@ -361,7 +549,12 @@ function Card(props: {
       onPointerDown={props.onPointerDown}
     >
       <CardCover files={files} onOpen={(i) => showFiles(files, i)} />
-      <div className="card-body">
+      {props.listTag && (
+        <span className="card-list" style={{ '--tag': props.listTag.color } as React.CSSProperties} dir="auto">
+          {props.listTag.title}
+        </span>
+      )}
+      <div className={`card-body ${props.listTag ? 'tagged' : ''}`}>
         <button
           className="card-check"
           role="checkbox"
@@ -476,6 +669,11 @@ function columnTone(section: Section, index: number) {
   if (/review|test|qa|check|wait|block/.test(t)) return '#8b5cf6';
   if (/to ?do|backlog|idea|later|next|לעשות/.test(t)) return '#8a94a6';
   return TONES[index % TONES.length];
+}
+
+interface ListTag {
+  title: string;
+  color: string;
 }
 
 interface ColumnChoice {

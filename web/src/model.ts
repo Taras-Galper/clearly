@@ -122,6 +122,33 @@ export async function createSection(listId: string, title: string) {
   return section;
 }
 
+/** Column names match across lists whatever their case or spacing. */
+export const columnKey = (title: string) => title.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Move a card into the column called `title` of its own list (the all-lists
+ * board). A list without columns first gets the usual three, so its other
+ * cards stay in "To do"; a missing column is added at the end.
+ */
+export async function moveToColumn(taskId: string, title: string, position: number) {
+  await db.transaction('rw', db.tasks, db.sections, db.lists, async () => {
+    const task = await db.tasks.get(taskId);
+    if (!task || task.listId === INBOX) return;
+    let sections = await listSections(task.listId);
+    if (!sections.length) {
+      let pos = 1;
+      for (const t of ['To do', 'Doing', 'Done']) await addSectionRow(task.listId, t, pos++);
+      sections = await listSections(task.listId);
+    }
+    let section = sections.find((s) => columnKey(s.title) === columnKey(title));
+    if (!section) {
+      section = await addSectionRow(task.listId, title.trim(), Math.max(0, ...sections.map((s) => s.position)) + 1);
+    }
+    await db.tasks.update(taskId, stamp({ sectionId: section.id, position }));
+  });
+  scheduleSync();
+}
+
 export async function updateSection(
   id: string,
   patch: Partial<Pick<Section, 'title' | 'position' | 'color' | 'wipLimit'>>,
@@ -347,7 +374,7 @@ export async function deleteAttachment(id: string) {
 
 // ---------- views ----------
 
-export type ViewId = 'inbox' | 'today' | 'upcoming' | 'starred' | 'archive' | `list:${string}`;
+export type ViewId = 'inbox' | 'today' | 'upcoming' | 'starred' | 'boards' | 'archive' | `list:${string}`;
 
 export function isOpen(t: Task) {
   return !t.deleted && !t.archivedAt && !t.parentId;
@@ -370,6 +397,9 @@ export function tasksForView(view: ViewId, all: Task[]): Task[] {
       break;
     case 'starred':
       picked = live.filter((x) => x.starred && !x.done);
+      break;
+    case 'boards':
+      picked = live.filter((x) => x.listId !== INBOX);
       break;
     case 'archive':
       return all

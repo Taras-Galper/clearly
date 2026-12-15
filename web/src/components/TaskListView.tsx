@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type List, type Task } from '../db';
 import type { ViewInfo } from '../App';
 import { archiveCompleted, createTask, deleteList, deleteTask, LIST_COLORS, listColor, setListView, updateList } from '../model';
-import { BoardView, Menu } from './BoardView';
+import { AllBoardView, BoardView, Menu } from './BoardView';
 import { parseQuickAdd } from '../quickadd';
 import { repeatLabel } from '../repeat';
 import { formatDue, fromISODate, today } from '../dates';
@@ -84,7 +84,8 @@ export function TaskListView(props: {
   }, [info.id, open, searching]);
 
   const list = isList ? lists.find((l) => `list:${l.id}` === info.id) : undefined;
-  const board = !!list && list.view === 'board' && !searching;
+  const allBoards = info.id === 'boards' && !searching;
+  const board = (!!list && list.view === 'board' && !searching) || allBoards;
   const accent = list ? listColor(list) : VIEW_COLORS[info.id];
   const openCount = tasks.filter((t) => !t.done && !t.archivedAt).length;
   const subtitle = searching
@@ -200,7 +201,9 @@ export function TaskListView(props: {
         </label>
       </header>
 
-      {board && list ? (
+      {allBoards ? (
+        <AllBoardView lists={lists} tasks={tasks} allTasks={allTasks} selected={selected} onSelect={(id) => onSelect(id)} />
+      ) : board && list ? (
         <BoardView list={list} tasks={tasks} allTasks={allTasks} selected={selected} onSelect={(id) => onSelect(id)} />
       ) : (
         <>
@@ -266,6 +269,7 @@ const VIEW_COLORS: Record<string, string> = {
   today: '#f0803c',
   upcoming: '#3b82f6',
   starred: '#d4a72c',
+  boards: '#8b5cf6',
   archive: '#64748b',
 };
 

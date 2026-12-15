@@ -28,6 +28,8 @@ export function viewInfo(view: ViewId, lists: List[]): ViewInfo {
       return { id: view, title: 'Upcoming', icon: 'upcoming', addTo: { listId: INBOX } };
     case 'starred':
       return { id: view, title: 'Starred', icon: 'star', addTo: { listId: INBOX, starred: true } };
+    case 'boards':
+      return { id: view, title: 'All boards', icon: 'board', addTo: null };
     case 'archive':
       return { id: view, title: 'Archive', icon: 'archive', addTo: null };
     default: {
@@ -108,8 +110,8 @@ export function App() {
       } else if (e.key === '/') {
         e.preventDefault();
         document.getElementById('search')?.focus();
-      } else if (/^[1-5]$/.test(e.key)) {
-        setView((['inbox', 'today', 'upcoming', 'starred', 'archive'] as ViewId[])[Number(e.key) - 1]);
+      } else if (/^[1-6]$/.test(e.key)) {
+        setView((['inbox', 'today', 'upcoming', 'starred', 'boards', 'archive'] as ViewId[])[Number(e.key) - 1]);
       }
     };
     window.addEventListener('keydown', onKey);
