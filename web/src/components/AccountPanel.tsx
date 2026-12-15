@@ -18,6 +18,7 @@ import { ComputersSettings } from './Computers';
 import { NotificationsSetting } from './Notifications';
 import { TelegramSettings } from './Telegram';
 import { DevicesSettings } from './Security';
+import { BUILT_AT, checkForUpdate } from '../update';
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 let deferredInstall: InstallPrompt | null = null;
@@ -40,6 +41,7 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
         {sync.session ? <SignedIn /> : <SignInForm />}
         <ArchiveSetting />
         <InstallApp />
+        <AppVersion />
       </div>
     </div>
   );
@@ -274,5 +276,42 @@ function InstallApp() {
         Install Clearly as an app
       </button>
     </div>
+  );
+}
+
+/** Which version this is, and a way to fetch a newer one now. */
+function AppVersion() {
+  const [state, setState] = useState<'' | 'checking' | 'updating' | 'latest' | 'unavailable' | 'offline'>('');
+  const built = new Date(BUILT_AT);
+  const label = isNaN(built.getTime())
+    ? 'development'
+    : built.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const check = async () => {
+    if (!navigator.onLine) return setState('offline');
+    setState('checking');
+    try {
+      setState(await checkForUpdate());
+    } catch {
+      setState('offline');
+    }
+  };
+  const note = {
+    '': '',
+    checking: 'Checking…',
+    updating: 'A new version is on its way — Clearly will reload in a moment.',
+    latest: 'You have the latest version.',
+    unavailable: 'Updates are not available in this browser.',
+    offline: 'You seem to be offline. Try again when connected.',
+  }[state];
+  return (
+    <section className="form setting app-version">
+      <p className="muted-text">
+        Version from {label}{' '}
+        <button className="link-btn" onClick={check} disabled={state === 'checking'}>
+          Check for updates
+        </button>
+      </p>
+      {note && <p className="muted-text" role="status">{note}</p>}
+    </section>
   );
 }

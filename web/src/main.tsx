@@ -1,13 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import { startBackground } from './sync';
 import { autoArchive } from './model';
 import { refreshPush } from './push';
+import { startUpdates } from './update';
 import './styles.css';
 
-registerSW({ immediate: true });
+startUpdates();
 startBackground();
 void refreshPush();
 void autoArchive();
